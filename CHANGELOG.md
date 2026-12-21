@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 — 2026-12-21
+- Welcome screens on first start: what Uplech is for, a step-by-step Google key setup (2a/2b/2c), quick settings
+- About is now its own tab in the title bar; the version card shows the GitHub icon
+- Up to 20 parallel uploads, set with a slider
+- Adjustable folder scan interval: from 15 s up to 1 week
+- Animations: tab transitions, queue rows, a sweep on uploading bars, a highlight on Done/Failed, smoother update and changelog dialogs
+- "Reduce animations" in Settings; with Windows' animation effects off they are reduced anyway
+- Clicking or swiping away the "still running in the tray" notification no longer opens the app
+- Videos still processing on YouTube now stay in the queue after moving from the old app and after a settings-backup restore
+
 ## 0.4.0 — 2026-12-21
 - The app is now called Uplech
 - YtUploader data, the settings backup and the Google sign-in are copied on first start; the old app is left untouched

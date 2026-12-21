@@ -39,7 +39,13 @@ mod win {
 
     static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
     static SENDER: Mutex<Option<async_channel::Sender<TrayEvent>>> = Mutex::new(None);
-    static PENDING: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    /// Notifications waiting for the tray thread: title, body, and whether a
+    /// click on it opens the window.
+    static PENDING: Mutex<Vec<(String, String, bool)>> = Mutex::new(Vec::new());
+    /// Whether the notification on screen now opens the window when clicked.
+    /// Windows reports swiping a notification away as a click too, so a
+    /// notice with nothing to open must not bring the window up.
+    static OPEN_ON_CLICK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
@@ -113,7 +119,8 @@ mod win {
             WM_TRAY => {
                 // NOTIFYICON_VERSION_4: the event is in the low word of lparam.
                 match (lparam.0 as u32) & 0xFFFF {
-                    WM_LBUTTONUP | 0x400 /* NIN_SELECT */ | 0x404 /* NIN_BALLOONUSERCLICK */ => send(TrayEvent::Show),
+                    WM_LBUTTONUP | 0x400 /* NIN_SELECT */ => send(TrayEvent::Show),
+                    0x404 /* NIN_BALLOONUSERCLICK */ if OPEN_ON_CLICK.load(Ordering::Relaxed) => send(TrayEvent::Show),
                     WM_CONTEXTMENU | WM_RBUTTONUP => show_menu(hwnd),
                     _ => {}
                 }
@@ -121,7 +128,8 @@ mod win {
             }
             WM_NOTIFY_PENDING => {
                 let pending = std::mem::take(&mut *PENDING.lock().unwrap());
-                for (title, body) in pending {
+                for (title, body, open_on_click) in pending {
+                    OPEN_ON_CLICK.store(open_on_click, Ordering::Relaxed);
                     let mut data = icon_data(hwnd);
                     data.uFlags = NIF_INFO;
                     data.dwInfoFlags = NIIF_USER;
@@ -193,8 +201,19 @@ mod win {
     }
 
     /// Shows a Windows notification from the tray icon.
+    /// A notification that opens the window when clicked.
     pub fn notify(title: &str, body: &str) {
-        PENDING.lock().unwrap().push((title.to_owned(), body.to_owned()));
+        post(title, body, true);
+    }
+
+    /// A notification that only informs: clicking or swiping it away leaves
+    /// the window as it is.
+    pub fn notify_info(title: &str, body: &str) {
+        post(title, body, false);
+    }
+
+    fn post(title: &str, body: &str, open_on_click: bool) {
+        PENDING.lock().unwrap().push((title.to_owned(), body.to_owned(), open_on_click));
         let hwnd = TRAY_HWND.load(Ordering::Relaxed);
         if hwnd != 0 {
             let _ = unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_NOTIFY_PENDING, WPARAM(0), LPARAM(0)) };
@@ -308,6 +327,7 @@ mod other {
     pub fn start_tray(_tx: async_channel::Sender<TrayEvent>) {}
     pub fn stop_tray() {}
     pub fn notify(_title: &str, _body: &str) {}
+    pub fn notify_info(_title: &str, _body: &str) {}
     pub fn hide_window(_hwnd: isize) {}
     pub fn show_window(_hwnd: isize) {}
     pub fn autostart_enabled() -> bool {

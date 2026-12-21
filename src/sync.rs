@@ -73,6 +73,34 @@ fn default_template() -> String {
 
 /// Fills a title template: {name} = file name without extension,
 /// {folder} = the file's folder name, {date} = the file's date (YYYY-MM-DD).
+/// The folder scan intervals offered in Settings, in seconds: 15 s to a day.
+pub const SCAN_STEPS: [u64; 13] = [15, 30, 60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400];
+
+/// The step closest to `secs`, so a hand-edited value still lands on the slider.
+pub fn scan_step_index(secs: u64) -> usize {
+    SCAN_STEPS
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, s)| s.abs_diff(secs))
+        .map(|(i, _)| i)
+        .unwrap_or(0)
+}
+
+/// "15 sn", "3 saat", "1 gün" or "15 s", "3 h", "1 day".
+pub fn interval_label(secs: u64) -> String {
+    use crate::i18n::l;
+    let (n, tr, en, en_many) = if secs >= 86400 && secs % 86400 == 0 {
+        (secs / 86400, "gün", "day", "days")
+    } else if secs >= 3600 && secs % 3600 == 0 {
+        (secs / 3600, "saat", "hour", "hours")
+    } else if secs >= 60 && secs % 60 == 0 {
+        (secs / 60, "dk", "min", "min")
+    } else {
+        (secs, "sn", "s", "s")
+    };
+    format!("{n} {}", l(tr, if n == 1 { en } else { en_many }))
+}
+
 pub fn render_title(template: &str, path: &Path, modified_unix: u64) -> String {
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let folder = path
@@ -187,6 +215,22 @@ mod tests {
         assert!(is_video(Path::new("clip.mkv")));
         assert!(!is_video(Path::new("notes.txt")));
         assert!(!is_video(Path::new("noext")));
+    }
+
+    #[test]
+    fn scan_steps_snap_and_read_well() {
+        assert_eq!(SCAN_STEPS[0], 15);
+        assert_eq!(scan_step_index(15), 0);
+        assert_eq!(scan_step_index(86400), SCAN_STEPS.iter().position(|s| *s == 86400).unwrap());
+        assert_eq!(scan_step_index(20), 0);
+        assert_eq!(scan_step_index(u64::MAX), SCAN_STEPS.len() - 1);
+        // The language is process-wide and other tests may set it.
+        let l = crate::i18n::l;
+        assert_eq!(interval_label(15), format!("15 {}", l("sn", "s")));
+        assert_eq!(interval_label(300), format!("5 {}", l("dk", "min")));
+        assert_eq!(interval_label(3600), format!("1 {}", l("saat", "hour")));
+        assert_eq!(interval_label(3 * 3600), format!("3 {}", l("saat", "hours")));
+        assert_eq!(interval_label(86400), format!("1 {}", l("gün", "day")));
     }
 
     #[test]

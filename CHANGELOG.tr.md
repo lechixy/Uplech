@@ -1,5 +1,15 @@
 # Değişiklik günlüğü
 
+## 0.5.0 — 2026-12-21
+- İlk açılışta karşılama ekranları: Uplech'in amacı, adım adım Google anahtarı kurulumu (2a/2b/2c), hızlı ayarlar
+- Hakkında artık başlık çubuğunda ayrı bir sekme; sürüm kartında GitHub simgesi
+- Eşzamanlı yükleme sınırı 20'ye çıktı ve kaydırıcıyla ayarlanıyor
+- Klasör tarama sıklığı ayarlanabilir: 15 sn'den 1 haftaya kadar
+- Animasyonlar: sekme geçişleri, kuyruk satırları, yükleme parıltısı, Tamamlandı/Başarısız vurgusu, daha yumuşak güncelleme ve değişiklik günlüğü pencereleri
+- Ayarlar'a "Animasyonları azalt"; Windows'ta animasyon efektleri kapalıysa zaten azalır
+- "Tepsiye küçültüldü" bildirimine tıklamak ya da kaydırıp kapatmak artık uygulamayı açmıyor
+- YouTube'da işlenen videolar, eski uygulamadan taşınınca ve ayar yedeğinden geri yüklenince de kuyrukta kalıyor
+
 ## 0.4.0 — 2026-12-21
 - Uygulamanın yeni adı Uplech
 - YtUploader verileri, ayar yedeği ve Google girişi ilk açılışta kopyalanır; eski uygulamaya dokunulmaz
