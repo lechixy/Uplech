@@ -4,6 +4,8 @@
 - The app is now called Uplech
 - YtUploader data, the settings backup and the Google sign-in are copied on first start; the old app is left untouched
 - Only finished videos come over from the old queue, and folder sync starts off
+- Added a System theme option; it is now the default and follows Windows light/dark mode as it changes
+- Fixed the "Could not save the queue" error on a first install
 
 ## 0.3.0 — 2026-12-21
 - Navigation moved into the title bar; added a GitHub button
