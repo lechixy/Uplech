@@ -108,11 +108,37 @@ impl JobRecord {
     }
 }
 
+/// The Settings > Theme choice.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Debug)]
+pub enum ThemeChoice {
+    /// Follow Windows' light / dark app mode, also when it changes.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeChoice {
+    pub const ALL: [ThemeChoice; 3] = [ThemeChoice::System, ThemeChoice::Light, ThemeChoice::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeChoice::System => crate::i18n::l("Sistem", "System"),
+            ThemeChoice::Light => crate::i18n::l("Açık", "Light"),
+            ThemeChoice::Dark => crate::i18n::l("Koyu", "Dark"),
+        }
+    }
+}
+
 /// Everything persisted between runs.
 #[derive(Serialize, Deserialize)]
 pub struct Saved {
+    /// Up to 0.4.0 the only theme setting; read through [`Saved::theme_choice`].
     #[serde(default)]
     pub dark: bool,
+    /// None in files from before the System choice existed.
+    #[serde(default)]
+    pub theme: Option<ThemeChoice>,
     #[serde(default = "default_parallel")]
     pub max_parallel: usize,
     #[serde(default)]
@@ -178,6 +204,7 @@ impl Default for Saved {
     fn default() -> Self {
         Self {
             dark: false,
+            theme: None,
             max_parallel: default_parallel(),
             jobs: Vec::new(),
             folders: Vec::new(),
@@ -194,6 +221,14 @@ impl Default for Saved {
             last_seen_version: None,
             skipped_version: None,
         }
+    }
+}
+
+impl Saved {
+    /// The theme to use. Old files keep a chosen dark theme; their light
+    /// theme was only the default, so it becomes System.
+    pub fn theme_choice(&self) -> ThemeChoice {
+        self.theme.unwrap_or(if self.dark { ThemeChoice::Dark } else { ThemeChoice::System })
     }
 }
 
@@ -214,6 +249,10 @@ pub fn load(path: &Path) -> Saved {
 
 /// Writes atomically (temp file + rename) so a crash never leaves half a file.
 pub fn save(path: &Path, saved: &Saved) -> Result<()> {
+    // A first install has no data folder until the first save.
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_string_pretty(saved)?)?;
     std::fs::rename(&tmp, path)?;
@@ -498,6 +537,24 @@ pub fn format_mb(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_creates_the_data_folder() {
+        let dir = std::env::temp_dir().join(format!("uplech-fresh-{}", std::process::id())).join("Uplech");
+        save(&dir.join("state.json"), &Saved::default()).unwrap();
+        assert!(dir.join("state.json").exists());
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn theme_defaults_to_system_and_old_files_keep_dark() {
+        let parse = |json: &str| serde_json::from_str::<Saved>(json).unwrap().theme_choice();
+        assert_eq!(Saved::default().theme_choice(), ThemeChoice::System);
+        assert_eq!(parse("{}"), ThemeChoice::System);
+        assert_eq!(parse(r#"{"dark":false}"#), ThemeChoice::System);
+        assert_eq!(parse(r#"{"dark":true}"#), ThemeChoice::Dark);
+        assert_eq!(parse(r#"{"dark":true,"theme":"Light"}"#), ThemeChoice::Light);
+    }
 
     #[test]
     fn rate_smooths_and_resets_on_rewind() {

@@ -371,7 +371,7 @@ struct UploaderApp {
     jobs: Vec<Job>,
     next_id: u64,
     max_parallel: usize,
-    dark: bool,
+    theme: queue::ThemeChoice,
     language: Language,
     logo: Arc<Image>,
     /// Error or validation text, shown in the danger color.
@@ -483,11 +483,15 @@ impl UploaderApp {
             oauth::import_legacy_login();
         }
         i18n::set_language(saved.language);
-        Theme::change(
-            if saved.dark { ThemeMode::Dark } else { ThemeMode::Light },
-            Some(window),
-            cx,
-        );
+        let theme = saved.theme_choice();
+        apply_theme(theme, window, cx);
+        // With the System choice, follow Windows when its app mode changes.
+        cx.observe_window_appearance(window, |this, window, cx| {
+            if this.theme == queue::ThemeChoice::System {
+                apply_theme(this.theme, window, cx);
+            }
+        })
+        .detach();
 
         let title = cx.new(|cx| {
             InputState::new(window, cx).placeholder(Self::title_placeholder())
@@ -635,7 +639,7 @@ impl UploaderApp {
             next_id: saved.jobs.iter().map(|j| j.id + 1).max().unwrap_or(1),
             jobs: saved.jobs.into_iter().map(Job::new).collect(),
             max_parallel: saved.max_parallel.clamp(1, 3),
-            dark: saved.dark,
+            theme,
             language: saved.language,
             logo: Arc::new(Image::from_bytes(ImageFormat::Png, LOGO_PNG.to_vec())),
             notice,
@@ -712,7 +716,8 @@ impl UploaderApp {
 
     fn persist(&mut self) {
         let saved = queue::Saved {
-            dark: self.dark,
+            dark: self.theme == queue::ThemeChoice::Dark,
+            theme: Some(self.theme),
             max_parallel: self.max_parallel,
             jobs: self.jobs.iter().map(|j| j.rec.clone()).collect(),
             folders: self.folders.iter().map(|f| f.cfg.clone()).collect(),
@@ -1431,9 +1436,9 @@ impl UploaderApp {
         cx.notify();
     }
 
-    fn set_dark(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.dark = dark;
-        Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, Some(window), cx);
+    fn set_theme(&mut self, theme: queue::ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme = theme;
+        apply_theme(theme, window, cx);
         window.refresh();
         self.persist();
     }
@@ -1466,6 +1471,15 @@ impl UploaderApp {
         cx.notify();
     }
 
+}
+
+/// Light or dark from the choice; System reads Windows' app mode.
+fn apply_theme(theme: queue::ThemeChoice, window: &mut Window, cx: &mut App) {
+    match theme {
+        queue::ThemeChoice::System => Theme::sync_system_appearance(Some(window), cx),
+        queue::ThemeChoice::Light => Theme::change(ThemeMode::Light, Some(window), cx),
+        queue::ThemeChoice::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
+    }
 }
 
 fn file_name(path: &Path) -> String {
@@ -1882,7 +1896,7 @@ impl UploaderApp {
 
     fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let d = queue::Saved::default();
-        self.set_dark(d.dark, window, cx);
+        self.set_theme(d.theme_choice(), window, cx);
         self.default_privacy = d.default_privacy;
         self.privacy = d.default_privacy;
         self.new_privacy = d.default_privacy;
@@ -2422,10 +2436,10 @@ impl UploaderApp {
                         .child(
                         Field::new().label_fn(field_label("sun-moon", l("Tema", "Theme"))).child(
                             RadioGroup::horizontal("theme")
-                                .children([l("Açık", "Light"), l("Koyu", "Dark")])
-                                .selected_index(Some(self.dark as usize))
+                                .children(queue::ThemeChoice::ALL.map(|t| t.label()))
+                                .selected_index(queue::ThemeChoice::ALL.iter().position(|t| *t == self.theme))
                                 .on_change(cx.listener(|this, ix: &usize, window, cx| {
-                                    this.set_dark(*ix == 1, window, cx);
+                                    this.set_theme(queue::ThemeChoice::ALL[*ix], window, cx);
                                     cx.notify();
                                 })),
                         ),
