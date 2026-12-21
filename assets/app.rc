@@ -1,0 +1,2 @@
+// Resource 1 is the icon GPUI loads for the window (gpui_platform_windows::load_icon).
+1 ICON "logo.ico"

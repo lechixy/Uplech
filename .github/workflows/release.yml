@@ -1,0 +1,103 @@
+# Builds, signs and attaches the MSIX to every published GitHub release.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   MSIX_CERT_PFX_BASE64  the code-signing certificate (.pfx) as base64
+#   MSIX_CERT_PASSWORD    the .pfx password
+# The package Publisher is taken from the certificate's Subject, so it always
+# matches. Releases are tagged vX.Y.Z and X.Y.Z must equal Cargo.toml's version.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to (re)build, e.g. v0.3.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      # Short path: MSVC still trips over 260-character paths.
+      CARGO_TARGET_DIR: C:\t
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check tag matches Cargo.toml
+        run: |
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $tag = $env:TAG -replace '^v', ''
+          if ($tag -ne $cargo) { throw "Tag $env:TAG does not match Cargo.toml version $cargo" }
+          "VERSION=$cargo" >> $env:GITHUB_ENV
+
+      - name: Install Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Import signing certificate
+        env:
+          PFX_BASE64: ${{ secrets.MSIX_CERT_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.MSIX_CERT_PASSWORD }}
+        run: |
+          if (-not $env:PFX_BASE64) { throw "Secret MSIX_CERT_PFX_BASE64 is not set; an unsigned MSIX cannot be installed" }
+          $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+          $password = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfx -Force
+          "THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          # Publisher must equal the Subject exactly; pass it through a file to keep quotes and commas intact.
+          $cert.Subject | Set-Content -NoNewline (Join-Path $env:RUNNER_TEMP "publisher.txt")
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Export-Certificate -Cert $cert -FilePath "dist\YtUploader.cer" | Out-Null
+
+      - name: Build and sign MSIX
+        run: |
+          $publisher = Get-Content -Raw (Join-Path $env:RUNNER_TEMP "publisher.txt")
+          ./packaging/build-msix.ps1 -Publisher $publisher -Thumbprint $env:THUMBPRINT -TargetDir $env:CARGO_TARGET_DIR
+
+      - name: Fill empty release notes from the changelog
+        run: |
+          $body = gh release view $env:TAG --json body --jq .body
+          if ($body.Trim()) { exit 0 }
+          function Get-Section($file) {
+            $out = @(); $on = $false
+            foreach ($line in Get-Content $file -Encoding utf8) {
+              if ($line -match '^## ') { $on = $line -match "^## v?$([regex]::Escape($env:VERSION))(\s|$)"; continue }
+              if ($on) { $out += $line }
+            }
+            ($out -join "`n").Trim()
+          }
+          $notes = "$(Get-Section CHANGELOG.tr.md)`n`n---`n`n$(Get-Section CHANGELOG.md)"
+          $file = Join-Path $env:RUNNER_TEMP "notes.md"
+          [IO.File]::WriteAllText($file, $notes, (New-Object Text.UTF8Encoding $false))
+          gh release edit $env:TAG --notes-file $file
+
+      - name: Attach to release
+        run: |
+          gh release upload $env:TAG "dist/YtUploader_$($env:VERSION).0_x64.msix" "dist/YtUploader.cer" --clobber
+
+      - name: Remove signing certificate
+        if: always()
+        run: |
+          if ($env:THUMBPRINT) { Remove-Item "Cert:\CurrentUser\My\$env:THUMBPRINT" -DeleteKey -ErrorAction SilentlyContinue }

@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.3.0 — 2026-12-21
+- Navigation moved into the title bar; added a GitHub button
+- About section at the top of Settings: version, developer, changelog
+- Update dialog when a new version is out, and this dialog after updating
+- Chosen videos, folders and files stand out with color and an icon
+- Hovering a disabled button tells you what is missing
+- Settings come back on their own after uninstalling and reinstalling
+- Added "Reset all settings" to Settings
+
+## 0.2.0 — 2026-12-21
+- No more console window
+- Icons on form and settings fields
+- Status tag above the title in the queue
+- Collapsible menu with version info
+- Taskbar icon drawn without the accent-colored plate
+
+## 0.1.0 — 2026-12-21
+- First release: queue, parallel and resumable uploads, folder sync
+- Category, tags, playlist, scheduled publishing, thumbnail, captions
+- Tray icon, notifications, start with Windows, speed limit

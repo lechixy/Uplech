@@ -1,0 +1,9 @@
+/target
+token.json
+client_secret*.json
+
+state.json
+state.json.tmp
+/thumbnails
+/dist
+*.pfx
