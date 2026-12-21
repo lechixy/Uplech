@@ -252,7 +252,7 @@ fn upload_captions(client: &Client, token: &str, video_id: &str, path: &Path, la
     let language = if language.trim().is_empty() { "tr" } else { language.trim() };
     let metadata = json!({ "snippet": { "videoId": video_id, "language": language, "name": "" } });
     // multipart/related: JSON metadata, then the caption file.
-    let boundary = "yt-uploader-caption-boundary";
+    let boundary = "uplech-caption-boundary";
     let mut body = format!(
         "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n"
     )

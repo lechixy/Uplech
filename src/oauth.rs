@@ -76,7 +76,10 @@ fn now() -> u64 {
 static TOKEN_LOCK: Mutex<()> = Mutex::new(());
 
 /// Credential Manager entry holding the Google tokens as JSON.
-const CREDENTIAL_TARGET: &str = "YtUploader/google-oauth";
+const CREDENTIAL_TARGET: &str = "Uplech/google-oauth";
+/// The entry used up to 0.3.0 (named YtUploader). Copied on first use and
+/// left in place, since the old app may still be installed and using it.
+const LEGACY_CREDENTIAL_TARGET: &str = "YtUploader/google-oauth";
 
 /// Where the Google tokens live, plus old plaintext `token.json` files that
 /// are imported once and then deleted.
@@ -126,6 +129,19 @@ impl TokenStore {
             let _ = std::fs::remove_file(file);
         }
         crate::secrets::delete(CREDENTIAL_TARGET)
+    }
+}
+
+/// Copies the old app's login to this app's entry, once, when this app has
+/// none: called while migrating the old app's data. The old entry stays, so
+/// a sign-out here does not touch the old app. Returns true when it copied.
+pub fn import_legacy_login() -> bool {
+    if matches!(crate::secrets::read(CREDENTIAL_TARGET), Ok(Some(_))) {
+        return false;
+    }
+    match crate::secrets::read(LEGACY_CREDENTIAL_TARGET) {
+        Ok(Some(text)) => crate::secrets::write(CREDENTIAL_TARGET, &text).is_ok(),
+        _ => false,
     }
 }
 

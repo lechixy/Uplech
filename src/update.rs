@@ -6,9 +6,9 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::path::PathBuf;
 
-pub const REPO: &str = "lechixy/yt-uploader";
-pub const REPO_URL: &str = "https://github.com/lechixy/yt-uploader";
-pub const RELEASES_URL: &str = "https://github.com/lechixy/yt-uploader/releases";
+pub const REPO: &str = "lechixy/uplech";
+pub const REPO_URL: &str = "https://github.com/lechixy/uplech";
+pub const RELEASES_URL: &str = "https://github.com/lechixy/uplech/releases";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 const CHANGELOG_EN: &str = include_str!("../CHANGELOG.md");
@@ -88,7 +88,7 @@ struct ApiAsset {
 
 fn client() -> Result<reqwest::blocking::Client> {
     Ok(reqwest::blocking::Client::builder()
-        .user_agent(concat!("yt-uploader/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("uplech/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(20))
         .build()?)
 }
@@ -114,7 +114,7 @@ pub fn latest() -> Result<Option<Release>> {
 pub fn download(release: &Release) -> Result<PathBuf> {
     let url = release.msix.as_deref().context("no .msix in this release")?;
     let bytes = client()?.get(url).timeout(std::time::Duration::from_secs(600)).send()?.error_for_status()?.bytes()?;
-    let path = std::env::temp_dir().join(format!("YtUploader_{}_x64.msix", release.version));
+    let path = std::env::temp_dir().join(format!("Uplech_{}_x64.msix", release.version));
     std::fs::write(&path, &bytes)?;
     Ok(path)
 }

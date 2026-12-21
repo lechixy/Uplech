@@ -546,7 +546,7 @@ mod tests {
 
     #[test]
     fn interrupted_jobs_load_paused() {
-        let dir = std::env::temp_dir().join(format!("yt-uploader-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("uplech-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("state.json");
         let mut job = JobRecord {
@@ -583,7 +583,7 @@ mod tests {
     fn delete_never_touches_a_changed_or_missing_file() {
         let mut job = JobRecord {
             id: 1,
-            path: std::env::temp_dir().join("yt-uploader-definitely-missing.mp4"),
+            path: std::env::temp_dir().join("uplech-definitely-missing.mp4"),
             meta: VideoMeta { title: "a".into(), ..VideoMeta::default() },
             size: 10,
             modified: 1,
@@ -607,7 +607,7 @@ mod tests {
 
     #[test]
     fn delete_removes_the_unchanged_file() {
-        let path = std::env::temp_dir().join(format!("yt-uploader-del-{}.mp4", std::process::id()));
+        let path = std::env::temp_dir().join(format!("uplech-del-{}.mp4", std::process::id()));
         std::fs::write(&path, b"video").unwrap();
         let mut job = JobRecord::new(7, path.clone(), VideoMeta { title: "a".into(), ..VideoMeta::default() }).unwrap();
         job.after = Some(AfterUpload::Delete);

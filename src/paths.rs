@@ -1,10 +1,13 @@
-//! Where the app keeps its files: `%APPDATA%\YtUploader` on Windows
+//! Where the app keeps its files: `%APPDATA%\Uplech` on Windows
 //! (`$XDG_CONFIG_HOME` or `~/.config` elsewhere). Older versions kept them in
-//! the folder the app ran from; `migrate_from` copies them over once.
+//! the folder the app ran from, and up to 0.3.0 the app was called YtUploader;
+//! `migrate_from` copies such data over once and never changes the original.
 
 use std::path::{Path, PathBuf};
 
-const APP_DIR: &str = "YtUploader";
+const APP_DIR: &str = "Uplech";
+/// The app's name up to 0.3.0: its data folder and MSIX package name.
+const LEGACY_APP_DIR: &str = "YtUploader";
 pub const STATE_FILE: &str = "state.json";
 pub const SECRET_FILE: &str = "client_secret.json";
 pub const THUMBNAIL_DIR: &str = "thumbnails";
@@ -20,6 +23,27 @@ pub fn data_dir() -> PathBuf {
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
     };
     base.unwrap_or_else(|| PathBuf::from(".")).join(APP_DIR)
+}
+
+/// Data folders of the app under its old name, newest first: the MSIX
+/// package's redirected AppData (where an installed 0.3.0 keeps its state),
+/// then the plain `%APPDATA%\YtUploader` of an unpackaged run. Only read from.
+pub fn legacy_data_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let prefix = format!("{LEGACY_APP_DIR}_");
+        if let Ok(entries) = std::fs::read_dir(local.join("Packages")) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                    dirs.push(entry.path().join("LocalCache").join("Roaming").join(LEGACY_APP_DIR));
+                }
+            }
+        }
+    }
+    if let Some(dir) = data_dir().parent() {
+        dirs.push(dir.join(LEGACY_APP_DIR));
+    }
+    dirs
 }
 
 /// Copies state, thumbnails and the OAuth client file from `old` into `new`
@@ -60,15 +84,23 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Settings backup outside AppData: `%USERPROFILE%\.yt-uploader`. Installed
+/// Settings backup outside AppData: `%USERPROFILE%\.uplech`. Installed
 /// from MSIX, AppData writes go to the package's own folder, which Windows
 /// deletes on uninstall; the profile root is not redirected, so a reinstall
 /// finds the backup there.
 pub fn backup_dir() -> PathBuf {
+    profile_dir().join(".uplech")
+}
+
+/// The backup written up to 0.3.0. Only read from.
+pub fn legacy_backup_dir() -> PathBuf {
+    profile_dir().join(".yt-uploader")
+}
+
+fn profile_dir() -> PathBuf {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map_or_else(|| PathBuf::from("."), PathBuf::from)
-        .join(".yt-uploader")
 }
 
 pub const BACKUP_FILE: &str = "preferences.json";
@@ -92,13 +124,18 @@ pub fn rebase(path: &Path, dir: &Path) -> PathBuf {
     if path.is_relative() { dir.join(path) } else { path.to_owned() }
 }
 
+/// A path inside the old data folder `from`, moved to the same place in `to`.
+pub fn move_root(path: &Path, from: &Path, to: &Path) -> PathBuf {
+    path.strip_prefix(from).map_or_else(|_| path.to_owned(), |rest| to.join(rest))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn migration_copies_once_and_keeps_originals() {
-        let root = std::env::temp_dir().join(format!("yt-uploader-migrate-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("uplech-migrate-{}", std::process::id()));
         let (old, new) = (root.join("old"), root.join("new"));
         std::fs::create_dir_all(old.join(THUMBNAIL_DIR)).unwrap();
         std::fs::write(old.join(STATE_FILE), "{}").unwrap();
@@ -118,7 +155,7 @@ mod tests {
 
     #[test]
     fn backup_restores_only_into_an_empty_data_folder() {
-        let root = std::env::temp_dir().join(format!("yt-uploader-backup-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("uplech-backup-{}", std::process::id()));
         let (backup, data) = (root.join("backup"), root.join("data"));
         std::fs::create_dir_all(&backup).unwrap();
         std::fs::write(backup.join(BACKUP_FILE), "{\"dark\":true}").unwrap();
@@ -129,6 +166,13 @@ mod tests {
         std::fs::write(backup.join(BACKUP_FILE), "{}").unwrap();
         assert!(!restore_backup(&backup, &data).unwrap(), "existing state wins");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn move_root_only_moves_paths_inside_the_old_folder() {
+        let (old, new) = (Path::new("C:/a/YtUploader"), Path::new("C:/a/Uplech"));
+        assert_eq!(move_root(Path::new("C:/a/YtUploader/thumbnails/x.jpg"), old, new), Path::new("C:/a/Uplech/thumbnails/x.jpg"));
+        assert_eq!(move_root(Path::new("D:/v/x.jpg"), old, new), Path::new("D:/v/x.jpg"));
     }
 
     #[test]

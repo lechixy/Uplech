@@ -77,7 +77,7 @@ mod win {
             data.hIcon = LoadImageW(Some(module.into()), PCWSTR(1 as _), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED)
                 .map(|h| HICON(h.0))
                 .unwrap_or_default();
-            fill(&mut data.szTip, crate::i18n::l("YouTube Yükleyici", "YouTube Uploader"));
+            fill(&mut data.szTip, "Uplech");
             let _ = Shell_NotifyIconW(NIM_ADD, &data);
             data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
             let _ = Shell_NotifyIconW(NIM_SETVERSION, &data);
@@ -153,15 +153,15 @@ mod win {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(wndproc),
                 hInstance: module.into(),
-                lpszClassName: w!("YtUploaderTray"),
+                lpszClassName: w!("UplechTray"),
                 ..Default::default()
             };
             RegisterClassW(&class);
             // A hidden top-level window (not message-only) so it receives TaskbarCreated.
             let Ok(hwnd) = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
-                w!("YtUploaderTray"),
-                w!("YtUploaderTray"),
+                w!("UplechTray"),
+                w!("UplechTray"),
                 WINDOW_STYLE::default(),
                 0,
                 0,
@@ -219,8 +219,8 @@ mod win {
     // HKCU\...\Run key.
 
     const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-    const RUN_VALUE: PCWSTR = w!("YtUploader");
-    const STARTUP_TASK_ID: &str = "YtUploaderStartup";
+    const RUN_VALUE: PCWSTR = w!("Uplech");
+    const STARTUP_TASK_ID: &str = "UplechStartup";
 
     pub fn is_packaged() -> bool {
         use windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;

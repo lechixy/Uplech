@@ -325,7 +325,7 @@ fn stage_label(stage: Stage) -> &'static str {
     }
 }
 
-/// The data folder (`%APPDATA%\YtUploader`) and the stored Google login.
+/// The data folder (`%APPDATA%\Uplech`) and the stored Google login.
 #[derive(Clone)]
 struct Storage {
     dir: PathBuf,
@@ -439,13 +439,48 @@ impl UploaderApp {
                 ],
             },
         };
-        let migration = paths::migrate_from(&old_dir, &storage.dir);
+        let mut migration = paths::migrate_from(&old_dir, &storage.dir);
+        // Up to 0.3.0 the app was YtUploader. Its data, backup and login are
+        // copied and never changed: it may still be installed and running.
+        let mut old_app_dir: Option<PathBuf> = None;
+        if !storage.state_file().exists() {
+            for dir in paths::legacy_data_dirs() {
+                match paths::migrate_from(&dir, &storage.dir) {
+                    Ok(copied) if !copied.is_empty() => {
+                        old_app_dir = Some(dir);
+                        migration = Ok(copied);
+                        break;
+                    }
+                    Err(e) => {
+                        migration = Err(e);
+                        break;
+                    }
+                    Ok(_) => {}
+                }
+            }
+        }
         // A reinstall starts without state; bring the settings back from the backup.
         let restored = paths::restore_backup(&paths::backup_dir(), &storage.dir);
+        let restored_old_backup = matches!(restored, Ok(false))
+            && paths::restore_backup(&paths::legacy_backup_dir(), &storage.dir).unwrap_or(false);
+        let from_old_app = old_app_dir.is_some() || restored_old_backup;
         let fresh_install = !storage.state_file().exists();
         let mut saved = queue::load(&storage.state_file());
         for job in &mut saved.jobs {
-            job.thumbnail = job.thumbnail.take().map(|p| paths::rebase(&p, &storage.dir));
+            job.thumbnail = job.thumbnail.take().map(|p| {
+                let p = paths::rebase(&p, &storage.dir);
+                match &old_app_dir {
+                    Some(old) => paths::move_root(&p, old, &storage.dir),
+                    None => p,
+                }
+            });
+        }
+        if from_old_app {
+            // Only finished videos come along, and folder sync starts off, so
+            // the two apps never upload the same video while both are installed.
+            saved.jobs.retain(|j| j.stage == Stage::Done);
+            saved.sync_paused = true;
+            oauth::import_legacy_login();
         }
         i18n::set_language(saved.language);
         Theme::change(
@@ -488,6 +523,14 @@ impl UploaderApp {
         .detach();
 
         let (notice, info): (SharedString, SharedString) = match &migration {
+            _ if from_old_app => (
+                "".into(),
+                l(
+                    "YtUploader verilerin Uplech'e kopyalandı. Aynı video iki kez yüklenmesin diye klasör senkronu kapalı; eski uygulamayı kaldırınca Ayarlar'dan aç.",
+                    "Your YtUploader data was copied to Uplech. Folder sync is off so no video uploads twice; turn it on in Settings once the old app is removed.",
+                )
+                .into(),
+            ),
             Ok(copied) if !copied.is_empty() => (
                 "".into(),
                 t!(
@@ -1099,7 +1142,7 @@ impl UploaderApp {
             if !self.told_tray {
                 self.told_tray = true;
                 desktop::notify(
-                    l("YouTube Yükleyici çalışıyor", "YouTube Uploader is still running"),
+                    l("Uplech çalışıyor", "Uplech is still running"),
                     l("Yüklemeler ve klasör senkronu sürüyor. Tepsi simgesinden açabilir ya da çıkabilirsin.", "Uploads and folder sync continue. Use the tray icon to open or quit."),
                 );
             }
@@ -1931,7 +1974,7 @@ impl UploaderApp {
                             .text_xl()
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme.primary)
-                            .child(l("YouTube Yükleyici", "YouTube Uploader")),
+                            .child("Uplech"),
                     ),
             )
             .child(
@@ -2878,7 +2921,7 @@ impl Render for UploaderApp {
                         .gap_2()
                         .items_center()
                         .child(img(ImageSource::Image(self.logo.clone())).size(px(18.)))
-                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(l("YouTube Yükleyici", "YouTube Uploader"))),
+                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Uplech")),
                 )
                 .child(self.nav(cx))
                 .child(div().flex_1())

@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn write_read_replace_delete() {
-        let target = format!("YtUploader/test-{}", std::process::id());
+        let target = format!("Uplech/test-{}", std::process::id());
         assert_eq!(read(&target).unwrap(), None);
         write(&target, "first").unwrap();
         write(&target, "second ğüş").unwrap();

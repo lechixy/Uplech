@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds a release yt-uploader.exe and packs it into dist\YtUploader_<version>_x64.msix.
+  Builds a release uplech.exe and packs it into dist\Uplech_<version>_x64.msix.
 
 .DESCRIPTION
   Signs the package when -Thumbprint names a code-signing certificate in
@@ -8,14 +8,14 @@
   Without -Thumbprint the package is left unsigned (Windows will not install it).
 
 .EXAMPLE
-  .\packaging\build-msix.ps1 -Publisher "CN=YtUploader Dev" -Thumbprint 0123ABCD...
+  .\packaging\build-msix.ps1 -Publisher "CN=Uplech Dev" -Thumbprint 0123ABCD...
 #>
 param(
     [Parameter(Mandatory)] [string] $Publisher,
-    [string] $PublisherDisplayName = "YtUploader",
+    [string] $PublisherDisplayName = "lechixy",
     [string] $Thumbprint,
     # Short path: the project folder is too deep for MSVC's 260-character limit.
-    [string] $TargetDir = $(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $env:TEMP "ytu-target" }),
+    [string] $TargetDir = $(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $env:TEMP "uplech-target" }),
     [string] $TimestampUrl = "http://timestamp.digicert.com"
 )
 $ErrorActionPreference = "Stop"
@@ -41,7 +41,7 @@ if ($LASTEXITCODE) { throw "cargo build failed" }
 $layout = Join-Path $root "dist\layout"
 Remove-Item $layout -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$layout\Images" | Out-Null
-Copy-Item (Join-Path $TargetDir "release\yt-uploader.exe") $layout
+Copy-Item (Join-Path $TargetDir "release\uplech.exe") $layout
 Copy-Item "packaging\Images\*.png" "$layout\Images"
 
 $manifest = (Get-Content "packaging\AppxManifest.xml" -Raw -Encoding utf8).
@@ -60,7 +60,7 @@ if ($LASTEXITCODE) { throw "makepri createconfig failed" }
 & $makepri new /pr $layout /cf $priConfig /mn "$layout\AppxManifest.xml" /of "$layout\resources.pri" /o | Out-Null
 if ($LASTEXITCODE) { throw "makepri new failed" }
 
-$msix = Join-Path $root "dist\YtUploader_${version}_x64.msix"
+$msix = Join-Path $root "dist\Uplech_${version}_x64.msix"
 & $makeappx pack /o /d $layout /p $msix
 if ($LASTEXITCODE) { throw "makeappx failed" }
 

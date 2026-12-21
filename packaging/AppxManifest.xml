@@ -8,10 +8,10 @@
   IgnorableNamespaces="uap rescap desktop">
 
   <!-- Publisher must equal the signing certificate's Subject exactly. -->
-  <Identity Name="YtUploader" Publisher="$PUBLISHER$" Version="$VERSION$" ProcessorArchitecture="x64" />
+  <Identity Name="Uplech" Publisher="$PUBLISHER$" Version="$VERSION$" ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>YT Yükleyici</DisplayName>
+    <DisplayName>Uplech</DisplayName>
     <PublisherDisplayName>$PUBLISHER_DISPLAY$</PublisherDisplayName>
     <Logo>Images\StoreLogo.png</Logo>
   </Properties>
@@ -26,9 +26,9 @@
   </Resources>
 
   <Applications>
-    <Application Id="App" Executable="yt-uploader.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="App" Executable="uplech.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="YT Yükleyici"
+        DisplayName="Uplech"
         Description="Videoları YouTube'a kuyrukla yükler, klasörleri senkronlar."
         BackgroundColor="transparent"
         Square150x150Logo="Images\Square150x150Logo.png"
@@ -37,8 +37,8 @@
       </uap:VisualElements>
       <Extensions>
         <!-- Settings > "Start with Windows" turns this on (StartupTask API). -->
-        <desktop:Extension Category="windows.startupTask" Executable="yt-uploader.exe" EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="YtUploaderStartup" Enabled="false" DisplayName="YT Yükleyici" />
+        <desktop:Extension Category="windows.startupTask" Executable="uplech.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="UplechStartup" Enabled="false" DisplayName="Uplech" />
         </desktop:Extension>
       </Extensions>
     </Application>

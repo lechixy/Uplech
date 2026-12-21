@@ -1,10 +1,14 @@
-# yt-uploader
+# Uplech
+
+Videoları YouTube'a kuyrukla yükleyen, klasörleri izleyip yeni videoları kendiliğinden yükleyen bir Windows uygulaması (Rust + GPUI).
+
+0.3.0'a kadar adı YtUploader idi. Uplech ilk açılışta eski uygulamanın verilerini (paket klasörü ya da `%APPDATA%\YtUploader`), `%USERPROFILE%\.yt-uploader` yedeğini ve `YtUploader/google-oauth` girişini **kopyalar**; eskilerine dokunmaz. Kuyruktan yalnızca bitmiş videolar gelir ve klasör senkronu kapalı başlar, böylece iki uygulama kuruluyken aynı video iki kez yüklenmez.
 
 GPUI (gpui-kit 1.1 / gpui 0.3) ile yazılmış YouTube video yükleme prototipi.
 
 - `src/main.rs`: arayüz (dosya seçimi, başlık, açıklama, görünürlük, ilerleme çubuğu)
-- `src/oauth.rs`: Google OAuth 2.0, loopback redirect ve PKCE; token Windows Kimlik Bilgisi Yöneticisi'nde `YtUploader/google-oauth` adıyla tutulur (`src/secrets.rs`). Eski `token.json` ilk açılışta oraya aktarılır ve silinir.
-- `src/paths.rs`: veri klasörü `%APPDATA%\YtUploader` (`state.json`, `client_secret.json`, `thumbnails/`). Eski sürümün çalıştığı klasördeki dosyalar ilk açılışta buraya kopyalanır; eskiler yedek olarak yerinde kalır.
+- `src/oauth.rs`: Google OAuth 2.0, loopback redirect ve PKCE; token Windows Kimlik Bilgisi Yöneticisi'nde `Uplech/google-oauth` adıyla tutulur (`src/secrets.rs`). Eski `token.json` ilk açılışta oraya aktarılır ve silinir.
+- `src/paths.rs`: veri klasörü `%APPDATA%\Uplech` (`state.json`, `client_secret.json`, `thumbnails/`). Eski sürümün çalıştığı klasördeki dosyalar ilk açılışta buraya kopyalanır; eskiler yedek olarak yerinde kalır.
 - `src/upload.rs`: YouTube Data API v3 resumable upload, 8 MiB parçalar, 5xx ve ağ hatalarında yeniden deneme
 - `src/status.rs`: yükleme sonrası işlenme takibi (`videos.list`, `part=status,processingDetails`), 10 saniyede bir sorgu, en fazla 1 saat
 
@@ -46,32 +50,32 @@ GPUI 0.3, Rust 1.97 veya üstünü ister; `rust-toolchain.toml` 1.100.1 sürüm�
 Proje klasörünün yolu uzunsa Windows'ta `LNK1104` hatası çıkar (MAX_PATH). Bu durumda derleme çıktısını kısa bir yola yönlendir:
 
 ```powershell
-$env:CARGO_TARGET_DIR = "C:\t\yt-uploader"
+$env:CARGO_TARGET_DIR = "C:\t\uplech"
 cargo run
 ```
 
 ## MSIX paketi
 
 ```powershell
-.\packaging\build-msix.ps1 -Publisher "CN=YtUploader Dev" -Thumbprint <sertifika parmak izi>
+.\packaging\build-msix.ps1 -Publisher "CN=Uplech Dev" -Thumbprint <sertifika parmak izi>
 ```
 
-Release derler (statik CRT), `dist\YtUploader_<sürüm>_x64.msix` üretir ve `signtool` ile imzalar. `-Publisher`, imza sertifikasının Subject değeriyle aynı olmalı. Kendinden imzalı sertifikayla imzalanan paketi kurmak için `dist\YtUploader-Dev.cer` önce Yerel Bilgisayar > Güvenilen Kişiler deposuna eklenmeli (yönetici yetkisi ister). Mağaza ya da başka kullanıcılar için güvenilir bir kod imzalama sertifikası gerekir.
+Release derler (statik CRT), `dist\Uplech_<sürüm>_x64.msix` üretir ve `signtool` ile imzalar. `-Publisher`, imza sertifikasının Subject değeriyle aynı olmalı. Kendinden imzalı sertifikayla imzalanan paketi kurmak için `dist\Uplech-Dev.cer` önce Yerel Bilgisayar > Güvenilen Kişiler deposuna eklenmeli (yönetici yetkisi ister). Mağaza ya da başka kullanıcılar için güvenilir bir kod imzalama sertifikası gerekir.
 
-Paketten kurulan uygulamada `%APPDATA%` yazmaları Windows tarafından paketin kendi klasörüne yönlendirilir; veri klasörü yine `YtUploader` adını taşır ama exe'den çalışan sürümle paylaşılmaz.
+Paketten kurulan uygulamada `%APPDATA%` yazmaları Windows tarafından paketin kendi klasörüne yönlendirilir; veri klasörü yine `Uplech` adını taşır ama exe'den çalışan sürümle paylaşılmaz.
 
 ## Güvenlik
 
-Kimlik Bilgisi Yöneticisi'ndeki `YtUploader/google-oauth` kaydı, YouTube hesabına yükleme izni veren bir refresh token içerir; Ayarlar > "Çıkış yap" onu siler. `client_secret.json` ve `state.json` (yarım yüklemelerin oturum adreslerini içerir) dosyalarını paylaşma, git'e ekleme.
+Kimlik Bilgisi Yöneticisi'ndeki `Uplech/google-oauth` kaydı, YouTube hesabına yükleme izni veren bir refresh token içerir; Ayarlar > "Çıkış yap" onu siler. `client_secret.json` ve `state.json` (yarım yüklemelerin oturum adreslerini içerir) dosyalarını paylaşma, git'e ekleme.
 
 ## Ayar yedeği ve güncellemeler
 
-- Her kayıtta ayarlar `%USERPROFILE%\.yt-uploader\preferences.json` dosyasına da yazılır (kuyruk hariç), `client_secret.json` de bir kez kopyalanır. MSIX kaldırılınca paket klasörü silinir; yeniden kurulumda durum dosyası yoksa ayarlar bu yedekten geri gelir.
-- Güncellemeler GitHub `lechixy/yt-uploader` sürümlerinden denetlenir (`src/update.rs`, `REPO`). Sürüme `.msix` eklenirse "İndir ve kur" onu indirip App Installer ile açar.
+- Her kayıtta ayarlar `%USERPROFILE%\.uplech\preferences.json` dosyasına da yazılır (kuyruk hariç), `client_secret.json` de bir kez kopyalanır. MSIX kaldırılınca paket klasörü silinir; yeniden kurulumda durum dosyası yoksa ayarlar bu yedekten geri gelir.
+- Güncellemeler GitHub `lechixy/uplech` sürümlerinden denetlenir (`src/update.rs`, `REPO`). Sürüme `.msix` eklenirse "İndir ve kur" onu indirip App Installer ile açar.
 - Değişiklik notları `CHANGELOG.md` (İngilizce) ve `CHANGELOG.tr.md` dosyalarındadır; her sürüm için `## X.Y.Z — tarih` başlığı gerekir (test denetler).
 
 ## GitHub Actions ile sürüm
 
-`.github/workflows/release.yml`, GitHub'da her yayınlanan sürümde (etiket `vX.Y.Z`, `Cargo.toml` sürümüyle aynı olmalı) testleri çalıştırır, MSIX'i derleyip imzalar ve `YtUploader_X.Y.Z.0_x64.msix` ile `YtUploader.cer` dosyalarını sürüme ekler. Sürüm notu boşsa `CHANGELOG.tr.md` ve `CHANGELOG.md` dosyalarındaki bölümle doldurulur. Actions sekmesinden bir etiket verilerek elle de çalıştırılabilir.
+`.github/workflows/release.yml`, GitHub'da her yayınlanan sürümde (etiket `vX.Y.Z`, `Cargo.toml` sürümüyle aynı olmalı) testleri çalıştırır, MSIX'i derleyip imzalar ve `Uplech_X.Y.Z.0_x64.msix` ile `Uplech.cer` dosyalarını sürüme ekler. Sürüm notu boşsa `CHANGELOG.tr.md` ve `CHANGELOG.md` dosyalarındaki bölümle doldurulur. Actions sekmesinden bir etiket verilerek elle de çalıştırılabilir.
 
 Gereken depo gizli değerleri: `MSIX_CERT_PFX_BASE64` (imza sertifikasının .pfx dosyası, base64) ve `MSIX_CERT_PASSWORD` (.pfx parolası). Paket yayıncısı sertifikanın Subject alanından alınır.

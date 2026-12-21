@@ -1,0 +1,3 @@
+- Pass user-facing Turkish and English text through `l(...)` or `t!(...)` in `src/i18n.rs`.
+- Si proje yolu uzunsa ve `LNK1104` hatası çıkarsa, `CARGO_TARGET_DIR` değişkenini kısa bir yola ayarla.
+- Make `-Publisher` in `build-msix.ps1` match the signing certificate's Subject value.

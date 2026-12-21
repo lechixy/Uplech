@@ -102,11 +102,11 @@ mod tests {
         let local = local_path(&dir, 3);
         assert!(!is_youtube(Some(&local), "abc"));
         assert!(!is_youtube(None, "abc"));
-        let yt = youtube_path(&dir, "yt-uploader-test-vid");
+        let yt = youtube_path(&dir, "uplech-test-vid");
         std::fs::write(&yt, b"x").unwrap();
-        assert!(is_youtube(Some(&yt), "yt-uploader-test-vid"));
+        assert!(is_youtube(Some(&yt), "uplech-test-vid"));
         std::fs::remove_file(&yt).unwrap();
-        assert!(!is_youtube(Some(&yt), "yt-uploader-test-vid"), "missing file does not count");
+        assert!(!is_youtube(Some(&yt), "uplech-test-vid"), "missing file does not count");
     }
 
     /// Manual: YT_THUMB_VIDEO=<path to a video> cargo test -- --ignored local_thumbnail
@@ -114,7 +114,7 @@ mod tests {
     #[ignore]
     fn local_thumbnail_from_real_video() {
         let video = std::env::var("YT_THUMB_VIDEO").expect("set YT_THUMB_VIDEO");
-        let out = std::env::temp_dir().join("yt-uploader-local-thumb.png");
+        let out = std::env::temp_dir().join("uplech-local-thumb.png");
         make_local(Path::new(&video), &out).unwrap();
         assert!(std::fs::metadata(&out).unwrap().len() > 1000);
         println!("{}", out.display());

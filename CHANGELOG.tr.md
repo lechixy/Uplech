@@ -1,5 +1,10 @@
 # Değişiklik günlüğü
 
+## 0.4.0 — 2026-12-21
+- Uygulamanın yeni adı Uplech
+- YtUploader verileri, ayar yedeği ve Google girişi ilk açılışta kopyalanır; eski uygulamaya dokunulmaz
+- Taşınan kuyruktan yalnızca bitmiş videolar gelir, klasör senkronu kapalı başlar
+
 ## 0.3.0 — 2026-12-21
 - Menü başlık çubuğuna taşındı; GitHub düğmesi eklendi
 - Ayarlar'ın en üstüne Hakkında bölümü: sürüm, geliştirici, değişiklik günlüğü

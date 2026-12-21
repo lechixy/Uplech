@@ -241,7 +241,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn scan_sees_open_file_as_locked() {
-        let dir = std::env::temp_dir().join(format!("yt-uploader-scan-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("uplech-scan-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("rec.mp4");
         std::fs::write(&video, b"data").unwrap();

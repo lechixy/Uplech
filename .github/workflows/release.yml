@@ -69,7 +69,7 @@ jobs:
           # Publisher must equal the Subject exactly; pass it through a file to keep quotes and commas intact.
           $cert.Subject | Set-Content -NoNewline (Join-Path $env:RUNNER_TEMP "publisher.txt")
           New-Item -ItemType Directory -Force dist | Out-Null
-          Export-Certificate -Cert $cert -FilePath "dist\YtUploader.cer" | Out-Null
+          Export-Certificate -Cert $cert -FilePath "dist\Uplech.cer" | Out-Null
 
       - name: Build and sign MSIX
         run: |
@@ -95,7 +95,7 @@ jobs:
 
       - name: Attach to release
         run: |
-          gh release upload $env:TAG "dist/YtUploader_$($env:VERSION).0_x64.msix" "dist/YtUploader.cer" --clobber
+          gh release upload $env:TAG "dist/Uplech_$($env:VERSION).0_x64.msix" "dist/Uplech.cer" --clobber
 
       - name: Remove signing certificate
         if: always()

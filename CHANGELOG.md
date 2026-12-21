@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 — 2026-12-21
+- The app is now called Uplech
+- YtUploader data, the settings backup and the Google sign-in are copied on first start; the old app is left untouched
+- Only finished videos come over from the old queue, and folder sync starts off
+
 ## 0.3.0 — 2026-12-21
 - Navigation moved into the title bar; added a GitHub button
 - About section at the top of Settings: version, developer, changelog
