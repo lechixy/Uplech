@@ -3,6 +3,8 @@
 
 #[macro_use]
 mod i18n;
+mod motion;
+mod onboarding;
 mod desktop;
 mod extras;
 mod oauth;
@@ -19,8 +21,10 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::dialog::DialogEntrance;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::radio::RadioGroup;
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
@@ -117,15 +121,32 @@ fn field_label(icon: &'static str, text: &'static str) -> impl Fn(&mut Window, &
 }
 /// How often speed and ETA text refresh.
 const TICK: Duration = Duration::from_millis(500);
-/// How often watched folders are scanned. A new file must look the same in
-/// two scans in a row, so it is picked up 15–30 s after it stops changing.
-const SCAN_INTERVAL: Duration = Duration::from_secs(15);
+/// How often the folder scan timer wakes to see whether a scan is due.
+const SCAN_CHECK: Duration = Duration::from_secs(1);
+/// A new file must look the same in two scans in a row. While one waits, the
+/// next scan comes after this at most, even with a long scan interval.
+const CONFIRM_SCAN: Duration = Duration::from_secs(15);
+/// The most uploads that may run at once.
+const MAX_PARALLEL: usize = 20;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Panel {
     Upload,
     Folders,
     Settings,
+    About,
+}
+
+impl Panel {
+    /// Position in the title bar, so a page slides in from the side its tab is on.
+    fn order(self) -> i8 {
+        match self {
+            Panel::Upload => 0,
+            Panel::Folders => 1,
+            Panel::Settings => 2,
+            Panel::About => 3,
+        }
+    }
 }
 
 const PRIVACY_OPTIONS: [Privacy; 3] = [Privacy::Private, Privacy::Unlisted, Privacy::Public];
@@ -246,6 +267,8 @@ struct Job {
     rate: RateEstimator,
     processing_percent: Option<f32>,
     processing_eta: ProcessingEta,
+    /// When the job last turned Done or Failed, for a short highlight.
+    flashed_at: Option<Instant>,
 }
 
 impl Job {
@@ -257,6 +280,7 @@ impl Job {
             rate: RateEstimator::default(),
             processing_percent: None,
             processing_eta: ProcessingEta::default(),
+            flashed_at: None,
         }
     }
 
@@ -424,6 +448,24 @@ struct UploaderApp {
     update_busy: bool,
     skipped_version: Option<String>,
     last_seen_version: Option<String>,
+    /// Seconds between folder scans.
+    scan_secs: u64,
+    /// When folders were last scanned by the timer.
+    last_scan: Option<Instant>,
+    parallel_slider: Entity<SliderState>,
+    scan_slider: Entity<SliderState>,
+    /// Animations off even when Windows allows them.
+    reduce_motion: bool,
+    /// The first-run welcome screens are done; until then they cover the app.
+    onboarding_done: bool,
+    /// Which welcome screen is showing.
+    onboarding_step: usize,
+    /// The panel shown before the current one, to slide in from its side.
+    prev_panel: Panel,
+    /// The last welcome-screen move went forward.
+    onboarding_forward: bool,
+    /// The minute the About page's relative time was last drawn for.
+    shown_minute: u64,
 }
 
 impl UploaderApp {
@@ -476,13 +518,15 @@ impl UploaderApp {
             });
         }
         if from_old_app {
-            // Only finished videos come along, and folder sync starts off, so
-            // the two apps never upload the same video while both are installed.
-            saved.jobs.retain(|j| j.stage == Stage::Done);
+            // Only uploaded videos (finished or still processing) come along,
+            // and folder sync starts off, so the two apps never upload the
+            // same video while both are installed.
+            saved.jobs.retain(queue::JobRecord::is_uploaded);
             saved.sync_paused = true;
             oauth::import_legacy_login();
         }
         i18n::set_language(saved.language);
+        apply_reduce_motion(saved.reduce_motion, cx);
         let theme = saved.theme_choice();
         apply_theme(theme, window, cx);
         // With the System choice, follow Windows when its app mode changes.
@@ -518,10 +562,10 @@ impl UploaderApp {
         .detach();
         cx.spawn(async move |this, cx| {
             loop {
-                if this.update(cx, |this, cx| this.scan_folders(false, cx)).is_err() {
+                if this.update(cx, |this, cx| this.scan_if_due(cx)).is_err() {
                     break;
                 }
-                cx.background_executor().timer(SCAN_INTERVAL).await;
+                cx.background_executor().timer(SCAN_CHECK).await;
             }
         })
         .detach();
@@ -584,6 +628,40 @@ impl UploaderApp {
         })
         .detach();
         upload::set_rate_limit(saved.rate_limit);
+        let max_parallel = saved.max_parallel.clamp(1, MAX_PARALLEL);
+        let scan_secs = sync::SCAN_STEPS[sync::scan_step_index(saved.scan_secs)];
+        let parallel_slider = cx.new(|_| {
+            SliderState::new().min(1.).max(MAX_PARALLEL as f32).step(1.).default_value(max_parallel as f32)
+        });
+        let scan_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max((sync::SCAN_STEPS.len() - 1) as f32)
+                .step(1.)
+                .default_value(sync::scan_step_index(scan_secs) as f32)
+        });
+        cx.subscribe(&parallel_slider, |this, _, event: &SliderEvent, cx| {
+            let (SliderEvent::Change(SliderValue::Single(v)) | SliderEvent::Release(SliderValue::Single(v))) = event else {
+                return;
+            };
+            let n = (v.round() as usize).clamp(1, MAX_PARALLEL);
+            if n != this.max_parallel {
+                this.set_parallel(n, cx);
+            }
+        })
+        .detach();
+        cx.subscribe(&scan_slider, |this, _, event: &SliderEvent, cx| {
+            let (SliderEvent::Change(SliderValue::Single(v)) | SliderEvent::Release(SliderValue::Single(v))) = event else {
+                return;
+            };
+            let secs = sync::SCAN_STEPS[(v.round() as usize).min(sync::SCAN_STEPS.len() - 1)];
+            if secs != this.scan_secs {
+                this.scan_secs = secs;
+                this.persist();
+                cx.notify();
+            }
+        })
+        .detach();
 
         // Tray icon: click shows the window, its menu can quit.
         let hwnd = {
@@ -638,7 +716,7 @@ impl UploaderApp {
             privacy: saved.default_privacy,
             next_id: saved.jobs.iter().map(|j| j.id + 1).max().unwrap_or(1),
             jobs: saved.jobs.into_iter().map(Job::new).collect(),
-            max_parallel: saved.max_parallel.clamp(1, 3),
+            max_parallel,
             theme,
             language: saved.language,
             logo: Arc::new(Image::from_bytes(ImageFormat::Png, LOGO_PNG.to_vec())),
@@ -671,6 +749,16 @@ impl UploaderApp {
             update_busy: false,
             skipped_version: saved.skipped_version,
             last_seen_version: saved.last_seen_version,
+            scan_secs,
+            last_scan: None,
+            parallel_slider,
+            scan_slider,
+            reduce_motion: saved.reduce_motion,
+            onboarding_done: saved.onboarding_done,
+            onboarding_step: 0,
+            prev_panel: Panel::Upload,
+            onboarding_forward: true,
+            shown_minute: 0,
         };
         // After an update: show what changed. A first install has nothing to compare.
         let updated = !fresh_install && this.last_seen_version.as_deref() != Some(update::CURRENT);
@@ -733,14 +821,19 @@ impl UploaderApp {
             rate_limit: self.rate_limit,
             last_seen_version: self.last_seen_version.clone(),
             skipped_version: self.skipped_version.clone(),
+            scan_secs: self.scan_secs,
+            reduce_motion: self.reduce_motion,
+            onboarding_done: self.onboarding_done,
         };
         if let Err(e) = queue::save(&self.storage.state_file(), &saved) {
             self.notice = t!("Kuyruk kaydedilemedi: {e:#}", "Could not save the queue: {e:#}").into();
         }
         // Settings backup outside the package folder, so an uninstall keeps it.
-        // The queue (with its upload session links) stays out of it.
+        // Of the queue only uploaded videos go in: unfinished uploads hold
+        // upload session links, which stay out of it.
         let backup = paths::backup_dir();
-        let prefs = queue::Saved { jobs: Vec::new(), ..saved };
+        let jobs = saved.jobs.iter().filter(|j| j.is_uploaded()).cloned().collect();
+        let prefs = queue::Saved { jobs, ..saved };
         let _ = std::fs::create_dir_all(&backup).and_then(|_| {
             queue::save(&backup.join(paths::BACKUP_FILE), &prefs).map_err(std::io::Error::other)?;
             match &self.secret_path {
@@ -809,6 +902,7 @@ impl UploaderApp {
         let mut persist = true;
         let mut reschedule = false;
         let mut remove = false;
+        let stage_before = job.rec.stage;
         match event {
             Event::Note(note) => {
                 job.rec.message = note;
@@ -889,6 +983,9 @@ impl UploaderApp {
                 reschedule = true;
             }
         }
+        if job.rec.stage != stage_before && matches!(job.rec.stage, Stage::Done | Stage::Failed) {
+            job.flashed_at = Some(Instant::now());
+        }
         if remove {
             self.forget_job(|j| j.rec.id != id);
         }
@@ -913,6 +1010,12 @@ impl UploaderApp {
                 Stage::Processing => active = true,
                 _ => {}
             }
+        }
+        // The About page's "1 minute ago" moves on by itself.
+        let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 60);
+        if self.panel == Panel::About && minute != self.shown_minute {
+            self.shown_minute = minute;
+            active = true;
         }
         if active {
             cx.notify();
@@ -1130,10 +1233,10 @@ impl UploaderApp {
                     self.pending.push(video);
                 }
             }
-            self.panel = Panel::Upload;
+            self.show_panel(Panel::Upload, cx);
         } else if let Some(folder) = folder {
             self.new_folder = Some(folder);
-            self.panel = Panel::Folders;
+            self.show_panel(Panel::Folders, cx);
         } else {
             self.notice = l("Bırakılan dosyalar arasında video yok", "None of the dropped files is a video").into();
         }
@@ -1146,7 +1249,7 @@ impl UploaderApp {
             desktop::hide_window(self.hwnd);
             if !self.told_tray {
                 self.told_tray = true;
-                desktop::notify(
+                desktop::notify_info(
                     l("Uplech çalışıyor", "Uplech is still running"),
                     l("Yüklemeler ve klasör senkronu sürüyor. Tepsi simgesinden açabilir ya da çıkabilirsin.", "Uploads and folder sync continue. Use the tray icon to open or quit."),
                 );
@@ -1239,6 +1342,20 @@ impl UploaderApp {
 
     /// Starts a background scan of every enabled folder not already scanning.
     /// `force` scans even while sync is paused or the folder is disabled.
+    /// Scans on the timer: every `scan_secs`, sooner while a new file waits
+    /// for its confirming second look.
+    fn scan_if_due(&mut self, cx: &mut Context<Self>) {
+        let mut every = Duration::from_secs(self.scan_secs);
+        if self.folders.iter().any(|f| !f.pending.is_empty()) {
+            every = every.min(CONFIRM_SCAN);
+        }
+        if self.last_scan.is_some_and(|t| t.elapsed() < every) {
+            return;
+        }
+        self.last_scan = Some(Instant::now());
+        self.scan_folders(false, cx);
+    }
+
     fn scan_folders(&mut self, force: bool, cx: &mut Context<Self>) {
         if self.sync_paused && !force {
             return;
@@ -1465,12 +1582,73 @@ impl UploaderApp {
         )
     }
 
+    fn set_reduce_motion(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.reduce_motion = on;
+        apply_reduce_motion(on, cx);
+        self.persist();
+        cx.notify();
+    }
+
+    fn show_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
+        if panel != self.panel {
+            self.prev_panel = self.panel;
+            self.panel = panel;
+        }
+        cx.notify();
+    }
+
     fn set_parallel(&mut self, n: usize, cx: &mut Context<Self>) {
         self.max_parallel = n;
         self.schedule();
         cx.notify();
     }
 
+}
+
+/// "Reduce animations" on forces still UI; off follows Windows' setting.
+fn apply_reduce_motion(on: bool, cx: &mut App) {
+    use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
+    let preference = if on { ReduceMotionPreference::Reduce } else { ReduceMotionPreference::System };
+    set_reduce_motion_preference(preference, cx);
+}
+
+/// The body of the update and changelog dialogs: a muted line, then the
+/// notes, which rise in a moment after the dialog itself.
+fn dialog_body(id: &'static str, subtitle: Option<Div>, notes: TextView, max_h: Pixels, cx: &App) -> Div {
+    let notes = div()
+        .id(SharedString::from(format!("{id}-notes")))
+        .max_h(max_h)
+        .overflow_y_scroll()
+        .child(notes);
+    v_flex()
+        .gap_3()
+        .children(subtitle.map(|line| motion::enter(line, SharedString::from(format!("{id}-sub-in")), 420, 0.15, 0., 6., cx)))
+        .child(motion::enter(notes, SharedString::from(format!("{id}-notes-in")), 560, 0.3, 0., 14., cx))
+}
+
+/// When this build of the app was put on the machine, from its exe's time.
+fn installed_at() -> Option<u64> {
+    let modified = std::env::current_exe().ok()?.metadata().ok()?.modified().ok()?;
+    modified.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs())
+}
+
+/// A slider with its current value shown at the end.
+fn slider_row(slider: Slider, value: String, cx: &App) -> impl IntoElement {
+    h_flex()
+        .gap_4()
+        .items_center()
+        .w_full()
+        .max_w(px(420.))
+        .child(div().flex_1().child(slider))
+        .child(
+            div()
+                .min_w(px(64.))
+                .text_right()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(cx.theme().primary)
+                .child(value),
+        )
 }
 
 /// Light or dark from the choice; System reads Windows' app mode.
@@ -1641,15 +1819,13 @@ impl UploaderApp {
                 .small()
                 .ghost()
                 .selected(self.panel == panel)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.panel = panel;
-                    cx.notify();
-                }))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_panel(panel, cx)))
         };
         let upload = tab("nav-upload", l("Yükle", "Upload"), IconName::ArrowUp, Panel::Upload);
         let folders = tab("nav-folders", l("Klasörler", "Folders"), IconName::FolderOpen, Panel::Folders);
         let settings = tab("nav-settings", l("Ayarlar", "Settings"), IconName::Settings, Panel::Settings);
-        h_flex().id("nav").occlude().gap_1().items_center().child(upload).child(folders).child(settings)
+        let about = tab("nav-about", l("Hakkında", "About"), IconName::Info, Panel::About);
+        h_flex().id("nav").occlude().gap_1().items_center().child(upload).child(folders).child(settings).child(about)
     }
 
     /// Right side of the title bar: activity counts, update badge, GitHub.
@@ -1757,18 +1933,14 @@ impl UploaderApp {
                         .child(t!("Yeni sürüm: v{}", "New version: v{}", release.version)),
                 )
                 .w(px(520.))
-                .child(
-                    v_flex()
-                        .gap_3()
-                        .child(div().text_sm().text_color(cx.theme().muted_foreground).child(when))
-                        .child(
-                            div()
-                                .id("update-notes")
-                                .max_h(px(300.))
-                                .overflow_y_scroll()
-                                .child(TextView::markdown("update-notes-md", body)),
-                        ),
-                )
+                .entrance(DialogEntrance::FadeSlide)
+                .child(dialog_body(
+                    "update",
+                    Some(div().text_sm().text_color(cx.theme().muted_foreground).child(when)),
+                    TextView::markdown("update-notes-md", body),
+                    px(300.),
+                    cx,
+                ))
                 .footer(
                     h_flex()
                         .w_full()
@@ -1849,18 +2021,14 @@ impl UploaderApp {
                         .child(title),
                 )
                 .w(px(480.))
-                .child(
-                    v_flex()
-                        .gap_3()
-                        .children(notes.date.clone().map(|date| div().text_sm().text_color(cx.theme().muted_foreground).child(date)))
-                        .child(
-                            div()
-                                .id("changelog-notes")
-                                .max_h(px(320.))
-                                .overflow_y_scroll()
-                                .child(TextView::markdown("changelog-md", notes.body.clone())),
-                        ),
-                )
+                .entrance(DialogEntrance::FadeSlide)
+                .child(dialog_body(
+                    "changelog",
+                    notes.date.clone().map(|date| div().text_sm().text_color(cx.theme().muted_foreground).child(date)),
+                    TextView::markdown("changelog-md", notes.body.clone()),
+                    px(320.),
+                    cx,
+                ))
                 .footer(
                     h_flex().w_full().justify_end().child(
                         Button::new("changelog-ok")
@@ -1903,6 +2071,10 @@ impl UploaderApp {
         self.default_after = d.default_after;
         self.new_after = d.default_after;
         self.max_parallel = d.max_parallel;
+        self.parallel_slider.update(cx, |s, cx| s.set_value(d.max_parallel as f32, window, cx));
+        self.scan_secs = d.scan_secs;
+        self.set_reduce_motion(d.reduce_motion, cx);
+        self.scan_slider.update(cx, |s, cx| s.set_value(sync::scan_step_index(d.scan_secs) as f32, window, cx));
         self.notifications = d.notifications;
         self.close_to_tray = d.close_to_tray;
         self.set_rate_limit(d.rate_limit, cx);
@@ -1930,7 +2102,13 @@ impl UploaderApp {
     fn about_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let changelog = update::changelog();
-        let released = changelog.iter().find(|n| n.version == update::CURRENT).and_then(|n| n.date.clone());
+        // Like Kick: "Last updated: date time (1 week ago)". The installed
+        // exe's time is when this version arrived on the machine.
+        let updated = installed_at().map(|at| {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(at, |d| d.as_secs());
+            let when = format!("{} ({})", extras::display_date_time(at), extras::relative_time(now.saturating_sub(at)));
+            t!("Son güncelleme: {}", "Last updated: {}", when)
+        });
         let card = |id: &'static str| v_flex().id(id).w_full().items_center().gap_0p5().p_4().rounded(px(14.)).cursor_pointer();
         let releases: Vec<_> = changelog
             .into_iter()
@@ -1995,18 +2173,15 @@ impl UploaderApp {
                 card("about-version")
                     .bg(theme.secondary)
                     .hover(|s| s.bg(theme.secondary_hover))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("Sürüm {}", "Version {}", update::CURRENT)))
+                    .children(updated.map(|line| div().text_sm().text_center().text_color(theme.muted_foreground).child(line)))
                     .child(
                         h_flex()
-                            .gap_2()
+                            .gap_1p5()
                             .items_center()
-                            .child(Icon::new(app_icon("github")).small())
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("Sürüm {}", "Version {}", update::CURRENT))),
-                    )
-                    .children(released.map(|d| div().text_sm().text_color(theme.muted_foreground).child(t!("Yayın tarihi: {}", "Released on {}", d))))
-                    .child(
-                        div()
                             .text_sm()
                             .text_color(theme.muted_foreground)
+                            .child(Icon::new(app_icon("github")).small())
                             .child(l("Projeyi GitHub'da incelemek için tıkla", "Click to view the project on GitHub")),
                     )
                     .on_click(|_, _, cx| cx.open_url(update::REPO_URL)),
@@ -2419,7 +2594,6 @@ impl UploaderApp {
         let form = || Form::new().label_layout(Axis::Horizontal).label_width(px(170.));
         v_flex()
             .gap_4()
-            .child(section(l("Hakkında", "About")).child(self.about_section(cx)))
             .child(
                 section(l("Görünüm", "Appearance")).child(
                     form()
@@ -2443,6 +2617,20 @@ impl UploaderApp {
                                     cx.notify();
                                 })),
                         ),
+                    )
+                    .child(
+                        Field::new()
+                            .label_fn(field_label("sparkles", l("Animasyonlar", "Animations")))
+                            .description(l(
+                                "Kapalıyken Windows'un ayarına uyulur: Erişilebilirlik > Görsel efektler > Animasyon efektleri kapalıysa animasyonlar zaten azalır.",
+                                "When off, Windows decides: with Accessibility > Visual effects > Animation effects turned off, animations are reduced anyway.",
+                            ))
+                            .child(
+                                Switch::new("reduce-motion")
+                                    .label(l("Animasyonları azalt", "Reduce animations"))
+                                    .checked(self.reduce_motion)
+                                    .on_change(cx.listener(|this, on: &bool, _, cx| this.set_reduce_motion(*on, cx))),
+                            ),
                     ),
                 ),
             )
@@ -2533,14 +2721,11 @@ impl UploaderApp {
                             Field::new()
                                 .label_fn(field_label("layers", l("Eşzamanlı yükleme", "Parallel uploads")))
                                 .description(l("Aynı anda kaç dosya gönderilir. İşlenen videolar bu sayıya girmez.", "How many files are sent at once. Videos being processed don't count."))
-                                .child(
-                                    RadioGroup::horizontal("parallel")
-                                        .children(["1", "2", "3"])
-                                        .selected_index(Some(self.max_parallel - 1))
-                                        .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                                            this.set_parallel(*ix + 1, cx)
-                                        })),
-                                ),
+                                .child(slider_row(
+                                    Slider::new(&self.parallel_slider),
+                                    self.max_parallel.to_string(),
+                                    cx,
+                                )),
                         )
                         .child(
                             Field::new()
@@ -2562,7 +2747,7 @@ impl UploaderApp {
                             Field::new()
                                 .label_fn(field_label("folder-sync", l("Senkron", "Sync")))
                                 .description(
-                                    l("Yalnızca uygulama açıkken (tepsideyken de) çalışır. Klasörler 15 saniyede bir taranır.", "Runs only while the app is running, also in the tray. Folders are scanned every 15 seconds."),
+                                    l("Yalnızca uygulama açıkken (tepsideyken de) çalışır.", "Runs only while the app is running, also in the tray."),
                                 )
                                 .child(
                                     Switch::new("sync")
@@ -2572,6 +2757,19 @@ impl UploaderApp {
                                             this.set_sync_paused(!*on, cx)
                                         })),
                                 ),
+                        )
+                        .child(
+                            Field::new()
+                                .label_fn(field_label("refresh-cw", l("Tarama sıklığı", "Scan interval")))
+                                .description(l(
+                                    "Klasörlere ne sıklıkla bakılır. Yeni bir dosya, yazılması bittiğini doğrulamak için 15 sn sonra bir kez daha kontrol edilir.",
+                                    "How often folders are checked. A new file is checked once more 15 s later to confirm it finished writing.",
+                                ))
+                                .child(slider_row(
+                                    Slider::new(&self.scan_slider).disabled(self.sync_paused),
+                                    sync::interval_label(self.scan_secs),
+                                    cx,
+                                )),
                         )
                         .child(
                             Field::new()
@@ -2793,7 +2991,16 @@ impl UploaderApp {
                     .child(one_line(job.rec.meta.title.clone()).font_weight(FontWeight::SEMIBOLD))
                     .child(buttons),
             )
-            .children(show_progress.then(|| Progress::new(key("progress")).value(job.progress())))
+            .children(show_progress.then(|| {
+                // A light sweeps over the bar while bytes are moving.
+                let moving = job.rec.stage == Stage::Uploading && !stopping;
+                div()
+                    .relative()
+                    .overflow_hidden()
+                    .rounded_full()
+                    .child(Progress::new(key("progress")).value(job.progress()))
+                    .children(moving.then(|| motion::shimmer(key("shimmer"), gpui::white(), cx)).flatten())
+            }))
             .child(div().text_xs().text_color(detail_color).child(job.detail(now)))
             .children(job.rec.meta.publish_at.as_ref().map(|at| {
                 div()
@@ -2804,16 +3011,25 @@ impl UploaderApp {
             .children(job.rec.extras_note.as_ref().filter(|n| !n.is_empty()).map(|note| {
                 div().text_xs().text_color(theme.muted_foreground).child(note.clone())
             }));
-        h_flex()
+        let flash_color = if job.rec.stage == Stage::Failed { theme.danger } else { theme.success };
+        let flash = job
+            .flashed_at
+            .filter(|at| now.saturating_duration_since(*at) < Duration::from_millis(1300))
+            // Keyed by stage: steady while it plays, fresh for the next change.
+            .and_then(|_| motion::flash(SharedString::from(format!("flash-{id}-{:?}", job.rec.stage)), flash_color, cx));
+        let card = h_flex()
+            .relative()
+            .overflow_hidden()
             .gap_3()
             .p_3()
             .items_center()
             .rounded(theme.radius_lg)
             .border_1()
             .border_color(theme.border)
+            .children(flash)
             .child(thumbnail(job.rec.thumbnail.as_ref(), cx))
-            .child(body)
-            .into_any_element()
+            .child(body);
+        motion::enter(card, key("row-in"), 340, 0.0, 0., 10., cx)
     }
 
     fn queue_section(&self, now: Instant, cx: &mut Context<Self>) -> AnyElement {
@@ -2921,6 +3137,29 @@ impl Render for UploaderApp {
                 .child(self.page_title(l("Ayarlar", "Settings"), None, cx))
                 .children(notice)
                 .child(div().id("settings").flex_1().min_h_0().overflow_y_scroll().child(self.settings_page(cx))),
+            Panel::About => v_flex()
+                .flex_1()
+                .min_h_0()
+                .gap_4()
+                .child(self.page_title(l("Hakkında", "About"), None, cx))
+                .children(notice)
+                .child(div().id("about").flex_1().min_h_0().overflow_y_scroll().child(self.about_section(cx))),
+        };
+
+        // Pages slide in from the side of their tab and fade in.
+        let dx = if self.panel.order() >= self.prev_panel.order() { 24. } else { -24. };
+        let page = if self.onboarding_done {
+            motion::enter(
+                page.size_full(),
+                SharedString::from(format!("page-{}", self.panel.order())),
+                260,
+                0.0,
+                dx,
+                0.,
+                cx,
+            )
+        } else {
+            self.onboarding(cx)
         };
 
         // The window has no system frame: TitleBar is the drag region and
@@ -2937,9 +3176,9 @@ impl Render for UploaderApp {
                         .child(img(ImageSource::Image(self.logo.clone())).size(px(18.)))
                         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Uplech")),
                 )
-                .child(self.nav(cx))
-                .child(div().flex_1())
-                .child(self.title_actions(cx)),
+                .when(self.onboarding_done, |row| {
+                    row.child(self.nav(cx)).child(div().flex_1()).child(self.title_actions(cx))
+                }),
         );
         v_flex()
             .size_full()

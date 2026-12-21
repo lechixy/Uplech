@@ -162,6 +162,47 @@ pub fn display_local(rfc3339: &str) -> String {
     rfc3339.replace('T', " ").trim_end_matches(":00Z").to_owned()
 }
 
+/// A Unix time as local date and time: "21 Ara 2026 21:28" or "Dec 21, 2026, 21:28".
+pub fn display_date_time(unix: u64) -> String {
+    const TR: [&str; 12] = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+    const EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    // "YYYY-MM-DD HH:MM" in local time.
+    let local = display_local(&format_rfc3339(unix));
+    let parse = |r: std::ops::Range<usize>| local.get(r).and_then(|s| s.parse::<usize>().ok());
+    let (Some(y), Some(m @ 1..=12), Some(d), Some(time)) = (parse(0..4), parse(5..7), parse(8..10), local.get(11..16)) else {
+        return local;
+    };
+    if crate::i18n::english() {
+        format!("{} {d}, {y}, {time}", EN[m - 1])
+    } else {
+        format!("{d} {} {y} {time}", TR[m - 1])
+    }
+}
+
+/// How long ago, in the largest whole unit: "az önce", "3 gün önce", "1 week ago".
+pub fn relative_time(seconds_ago: u64) -> String {
+    use crate::i18n::l;
+    const UNITS: [(u64, &str, &str, &str); 6] = [
+        (31_536_000, "yıl", "year", "years"),
+        (2_592_000, "ay", "month", "months"),
+        (604_800, "hafta", "week", "weeks"),
+        (86_400, "gün", "day", "days"),
+        (3_600, "saat", "hour", "hours"),
+        (60, "dakika", "minute", "minutes"),
+    ];
+    for (size, tr, en, en_many) in UNITS {
+        let n = seconds_ago / size;
+        if n >= 1 {
+            return if crate::i18n::english() {
+                format!("{n} {} ago", if n == 1 { en } else { en_many })
+            } else {
+                format!("{n} {tr} önce")
+            };
+        }
+    }
+    l("az önce", "just now").to_owned()
+}
+
 // ---- Calls made after the upload ----
 
 const API: &str = "https://www.googleapis.com/youtube/v3";
@@ -296,6 +337,19 @@ pub fn list_playlists(token: &str) -> Result<Vec<(String, String)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relative_time_picks_the_largest_unit() {
+        let english = crate::i18n::english();
+        let check = |secs, tr: &str, en: &str| assert_eq!(relative_time(secs), if english { en } else { tr });
+        check(5, "az önce", "just now");
+        check(60, "1 dakika önce", "1 minute ago");
+        check(2 * 3600 + 59, "2 saat önce", "2 hours ago");
+        check(86_400 * 6, "6 gün önce", "6 days ago");
+        check(86_400 * 8, "1 hafta önce", "1 week ago");
+        check(86_400 * 40, "1 ay önce", "1 month ago");
+        check(31_536_000 * 2, "2 yıl önce", "2 years ago");
+    }
 
     #[test]
     fn titles_are_cleaned_and_cut() {

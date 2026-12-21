@@ -65,6 +65,12 @@ fn file_stamp(path: &Path) -> Result<(u64, u64)> {
 }
 
 impl JobRecord {
+    /// On YouTube already: finished, or still processing (which needs no
+    /// upload session and only restarts its read-only watch).
+    pub fn is_uploaded(&self) -> bool {
+        self.video_id.is_some() && matches!(self.stage, Stage::Done | Stage::Processing) && self.session_url.is_none()
+    }
+
     pub fn new(id: u64, path: PathBuf, meta: VideoMeta) -> Result<Self> {
         let (size, modified) = file_stamp(&path)?;
         Ok(Self {
@@ -177,6 +183,16 @@ pub struct Saved {
     /// "Skip this version" in the update dialog.
     #[serde(default)]
     pub skipped_version: Option<String>,
+    /// Seconds between folder scans; one of `sync::SCAN_STEPS`.
+    #[serde(default = "default_scan_secs")]
+    pub scan_secs: u64,
+    /// Turns animations off even when Windows allows them.
+    #[serde(default)]
+    pub reduce_motion: bool,
+    /// The first-run welcome screens were finished or skipped. Files from
+    /// before they existed count as done; only a first install shows them.
+    #[serde(default = "yes")]
+    pub onboarding_done: bool,
 }
 
 fn yes() -> bool {
@@ -200,6 +216,10 @@ fn default_parallel() -> usize {
     2
 }
 
+fn default_scan_secs() -> u64 {
+    crate::sync::SCAN_STEPS[0]
+}
+
 impl Default for Saved {
     fn default() -> Self {
         Self {
@@ -220,6 +240,9 @@ impl Default for Saved {
             rate_limit: 0,
             last_seen_version: None,
             skipped_version: None,
+            scan_secs: default_scan_secs(),
+            reduce_motion: false,
+            onboarding_done: false,
         }
     }
 }
@@ -557,6 +580,15 @@ mod tests {
     }
 
     #[test]
+    fn only_a_first_install_shows_onboarding() {
+        assert!(!Saved::default().onboarding_done);
+        let old: Saved = serde_json::from_str("{}").unwrap();
+        assert!(old.onboarding_done);
+        assert_eq!(old.scan_secs, 15);
+        assert!(!old.reduce_motion);
+    }
+
+    #[test]
     fn rate_smooths_and_resets_on_rewind() {
         let t0 = Instant::now();
         let mut r = RateEstimator::default();
@@ -634,6 +666,36 @@ mod tests {
         assert_eq!(loaded.jobs[0].session_url.as_deref(), Some("https://example.invalid/s"));
         assert_eq!(loaded.jobs[1].stage, Stage::Processing);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_uploaded_videos_leave_the_queue_file() {
+        let mut job = JobRecord {
+            id: 1,
+            path: "a.mp4".into(),
+            meta: VideoMeta::default(),
+            size: 1,
+            modified: 1,
+            session_url: None,
+            video_id: Some("abc".into()),
+            stage: Stage::Processing,
+            message: String::new(),
+            after: None,
+            thumbnail: None,
+            extras_done: false,
+            extras_note: None,
+        };
+        assert!(job.is_uploaded());
+        job.stage = Stage::Done;
+        assert!(job.is_uploaded());
+        job.stage = Stage::Paused;
+        assert!(!job.is_uploaded());
+        job.stage = Stage::Processing;
+        job.session_url = Some("https://example.invalid/s".into());
+        assert!(!job.is_uploaded());
+        job.session_url = None;
+        job.video_id = None;
+        assert!(!job.is_uploaded());
     }
 
     #[test]
