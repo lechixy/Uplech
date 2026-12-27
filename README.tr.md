@@ -89,13 +89,7 @@ Sertifikaya yalnızca bu depodan indirdiysen güven, çünkü Windows bundan son
 
 ### YouTube kanalını bağla
 
-Uplech, senin ücretsiz Google API anahtarınla yükleme yapar. Karşılama ekranları bunu adım adım anlatır; bir kez yapılır ve yaklaşık beş dakika sürer:
-
-1. [Google Cloud Console](https://console.cloud.google.com/projectcreate)'da bir proje oluştur ve [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com)'ü etkinleştir.
-2. [İzin ekranını](https://console.cloud.google.com/auth/overview) **Harici** kitleyle kur ve kendi Google hesabını test kullanıcısı olarak ekle.
-3. **Masaüstü uygulaması** türünde bir [istemci](https://console.cloud.google.com/auth/clients) oluştur, JSON dosyasını indir ve Uplech'te seç.
-
-İlk yüklemede Google'a giriş yapman için tarayıcın açılır.
+Bir video ekle. İlk yüklemede Google'a giriş yapman için tarayıcın açılır; YouTube kanalının olduğu hesabı seç. Başka bir kurulum yok.
 
 ### Kaynaktan derle
 
@@ -109,15 +103,16 @@ cargo run --release
 
 Bağlayıcı `LNK1104` hatası verirse yol çok uzundur; `CARGO_TARGET_DIR` değişkenini `C:\t` gibi kısa bir klasöre ayarla. Kodun yapısı ve MSIX paketi [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) dosyasında.
 
+Kaynaktan derlenen uygulamada Google istemcisi bulunmaz; karşılama ekranları kendi ücretsiz istemcini nasıl oluşturacağını anlatır.
+
 ## Bilmen gerekenler
 
 - **Senkron dosyaları varsayılan olarak kalıcı silinir.** Yeni klasörler **Kalıcı olarak sil** seçili gelir ve dosya Geri Dönüşüm Kutusu'na uğramaz. Silme, ancak YouTube işlemeyi bitirdikten sonra ve dosya değişmediyse yapılır. Klasörü eklerken başka bir eylem seçebilir, varsayılanı **Ayarlar**'dan değiştirebilirsin.
 - Elle eklediğin videoların dosyasına dokunulmaz.
 - Klasör senkronu Uplech açıkken çalışır, tepsideyken de. Alt klasörler taranmaz.
 - Başka bir şey seçmezsen yeni yüklemeler gizli olur.
-- Google, API projesi başına varsayılan olarak [günde 100 yüklemeye](https://developers.google.com/youtube/v3/determine_quota_cost) izin verir. YouTube kanalına ayrıca sınır koyabilir.
-- Google projen **Test** durumundayken Google girişi 7 günde sonlandırır. Uplech o zaman tarayıcıyı yeniden açar.
-- `client_secret.json` dosyasını kimseyle paylaşma; onu da `state.json` dosyasını da issue'lara ekleme.
+- YouTube, Uplech'e tüm kullanıcıların ortak kullandığı [günlük bir yükleme hakkı](https://developers.google.com/youtube/v3/determine_quota_cost) verir. Hak dolunca Uplech bunu söyler; Pasifik saatiyle gece yarısından sonra yeniden deneyebilirsin. YouTube kanalına ayrıca sınır koyabilir.
+- `state.json` dosyasını issue'lara ekleme, içinde yarım yüklemelerin bağlantıları var.
 
 ## Bildirimler ve gizlilik
 
@@ -148,15 +143,11 @@ Hata bildirimleri, özellik istekleri, çeviriler ve kod katkıları memnuniyetl
 
 ### Ücretsiz mi?
 
-Evet. Uygulama ücretsiz ve açık kaynak. Google API anahtarı da ücretsiz, kart bilgisi istemez.
-
-### Neden kendi Google anahtarım gerekiyor?
-
-Uplech'in sunucusu ve ortak bir anahtarı yok. Kendi anahtarınla günlük sınır yalnızca sana ait olur, YouTube ile arana kimse girmez.
+Evet. Uygulama ücretsiz ve açık kaynak.
 
 ### Google "bu uygulama doğrulanmadı" diyor, normal mi?
 
-Evet. Google'ın sözünü ettiği uygulama, senin oluşturduğun proje. Ekrandaki ad senin verdiğin adsa **Devam**'ı seç.
+Google, Uplech'i inceleyene kadar bu uyarıyı gösterir. Sayfadaki adın **Uplech** olduğuna ve uygulamayı bu depodan ya da Microsoft Store'dan kurduğuna bak. İçin rahat etmezse inceleme bitene kadar bekleyebilirsin.
 
 ### Uplech şifremi görür mü?
 

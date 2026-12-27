@@ -2,12 +2,13 @@
 
 GitHub'da bir sürüm yayınladığında `.github/workflows/release.yml` testleri çalıştırır, MSIX paketini derleyip imzalar ve sürüme iki dosya ekler: `Uplech_X.Y.Z.0_x64.msix` ve `Uplech.cer`.
 
-İş akışının iki repository secret'ına ihtiyacı var. Environment ya da variable tanımlaman gerekmez. `GH_TOKEN` için de bir şey yapma, GitHub onu kendisi verir.
+İş akışının üç repository secret'ına ihtiyacı var. Environment ya da variable tanımlaman gerekmez. `GH_TOKEN` için de bir şey yapma, GitHub onu kendisi verir.
 
 | Secret | İçeriği |
 | --- | --- |
 | `MSIX_CERT_PFX_BASE64` | İmza sertifikasının `.pfx` dosyası, base64 olarak |
 | `MSIX_CERT_PASSWORD` | O `.pfx` dosyasının parolası |
+| `GOOGLE_OAUTH_CLIENT_JSON` | Uygulamaya gömülen Google istemcisi. Nasıl oluşturulacağı [GOOGLE.md](GOOGLE.md) dosyasında. |
 
 ## Bir kez: secret'ları ekle
 
@@ -45,7 +46,7 @@ Export-PfxCertificate -Cert "Cert:\CurrentUser\My\$thumb" -FilePath $pfx -Passwo
 gh secret set MSIX_CERT_PASSWORD --repo lechixy/Uplech
 ```
 
-**5.** İkisinin de listede olduğuna bak.
+**5.** Google istemcisini [GOOGLE.md](GOOGLE.md) 5. adımdaki gibi ekle, sonra üçünün de listede olduğuna bak.
 
 ```powershell
 gh secret list --repo lechixy/Uplech
@@ -89,6 +90,8 @@ Taslak ve ön sürümler uygulamada görünmez, güncelleme olarak da önerilmez
 | --- | --- |
 | `Tag vX does not match Cargo.toml version` | Etiket, sürümü henüz değişmemiş bir commit'i gösteriyor. Sürümü ve etiketi sil, doğru commit'ten yeniden oluştur. |
 | `Secret MSIX_CERT_PFX_BASE64 is not set` | Secret eklenmemiş ya da adı farklı yazılmış. |
+| `Secret GOOGLE_OAUTH_CLIENT_JSON is not set` | Google istemcisi eklenmemiş, bkz. [GOOGLE.md](GOOGLE.md). |
+| `not the JSON of a 'Desktop app' client` | Secret'taki dosya masaüstü istemcisine ait değil ya da eksik kopyalanmış. |
 | `The specified network password is not correct` | `MSIX_CERT_PASSWORD`, `.pfx` parolasıyla aynı değil. 4. adımı tekrarla. |
 | İmzalama adımı zaman damgasında kalıyor | DigiCert sunucusu yanıt vermiyor. İş akışını yeniden çalıştır. |
 

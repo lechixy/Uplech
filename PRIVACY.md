@@ -8,7 +8,7 @@ Uplech is a Windows app that uploads videos from your computer to your YouTube c
 
 ## In short
 
-Uplech has no server, no ads, and no analytics. The developer receives none of your data. The app talks to Google and YouTube to do its job and to GitHub to look for new releases.
+Uplech has no server, no ads, and no analytics. The developer cannot see your videos, your account, or your sign-in. The app talks to Google and YouTube to do its job and to GitHub to look for new releases.
 
 ## YouTube API Services
 
@@ -21,7 +21,6 @@ Uplech uses [YouTube API Services](https://developers.google.com/youtube). By us
 | Videos, thumbnails, and captions you choose, and new videos in folders you watch | To upload them to YouTube | On your computer; uploaded to YouTube |
 | Titles, descriptions, tags, and other video details | To publish them with your video | On your computer; sent to YouTube |
 | Google sign-in tokens | To upload on your behalf | Windows Credential Manager |
-| The Google OAuth client file you provide | To sign in with your own Google project | On your computer; its values are sent to Google when signing in |
 | Processing status, thumbnails, and links of your uploads, and the names of your playlists | To show progress and let you choose a playlist | On your computer |
 | Settings and the list of watched folders | To remember your choices | On your computer |
 
@@ -33,10 +32,15 @@ The app asks Google for these permissions:
 - `youtube.readonly`: read the processing status of your uploads and your playlists
 - `youtube.force-ssl`: add videos to a playlist and upload captions
 
+Uplech's use and transfer of information received from Google APIs to any other app adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
+
 ## Who receives data
 
 - **Google and YouTube** receive your videos, their details, and the sign-in requests.
+- **The developer** sees only totals in Google Cloud, such as how many requests Uplech made on a day and how many failed. These totals do not show who made them or which videos they were about.
 - **GitHub** receives a request shortly after the app starts, when you check for updates, and when you download one. Like any web request it contains your IP address, plus the app's name and version. See the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+
+If you build Uplech from source, you use a Google client of your own. Its file stays on your computer, and the totals appear in your own Google project.
 
 Uplech does not sell your data or share it with anyone else. It stores no cookies. If you installed it from the Microsoft Store, Microsoft handles store data under its own privacy statement.
 

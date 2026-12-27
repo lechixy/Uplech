@@ -13,7 +13,7 @@ Uplech
 Limit: 10,000 characters.
 
 ```text
-Uplech needs a Google account with a YouTube channel and your own free Google Cloud API client, which you create once in about five minutes. The welcome screens guide you through it step by step.
+Uplech needs a Google account with a YouTube channel. It uses the YouTube service, and you sign in on Google's page in your browser.
 
 Upload your videos to YouTube without keeping a browser tab open. Add them to the queue, let several upload at once, and get back to work. If the connection drops or the computer restarts, an upload continues where it stopped.
 
@@ -31,8 +31,7 @@ There is no server in between, no ads, and no analytics. Videos go straight from
 
 GOOD TO KNOW
 - Folder sync works while Uplech is running, also in the notification area. Subfolders are not scanned.
-- Google limits uploads to 100 a day per API project by default. YouTube may also limit your channel.
-- While your Google project is in testing mode, Google asks you to sign in again every 7 days.
+- YouTube gives Uplech a daily upload allowance shared by everyone who uses it. When it is used up, uploads can be tried again the next day. YouTube may also limit your channel.
 
 Uplech is an independent project and is not affiliated with, endorsed by, or sponsored by YouTube or Google. By using it you agree to the YouTube Terms of Service.
 ```
@@ -92,7 +91,7 @@ Up to 200 characters each.
 | `2-details.png` | Category, tags, playlist, and publishing time in one place |
 | `3-folders.png` | New videos in a watched folder upload by themselves |
 | `4-settings.png` | Light or dark, and the defaults you want |
-| `5-welcome.png` | The welcome screens guide you through the setup |
+| `5-welcome.png` | A short welcome, and you are ready to upload |
 
 ## Trailer
 

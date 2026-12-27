@@ -1,6 +1,6 @@
 # Geliştirme notları
 
-Uygulamanın tanıtımı ve kurulumu [README](../README.tr.md)'de. Sürüm yayınlama [RELEASING.md](RELEASING.md), Microsoft Store [MICROSOFT-STORE.md](MICROSOFT-STORE.md) dosyasında.
+Uygulamanın tanıtımı ve kurulumu [README](../README.tr.md)'de. Sürüm yayınlama [RELEASING.md](RELEASING.md), Google projesi [GOOGLE.md](GOOGLE.md), Microsoft Store [MICROSOFT-STORE.md](MICROSOFT-STORE.md) dosyasında.
 
 0.3.0'a kadar adı YtUploader idi. Uplech ilk açılışta eski uygulamanın verilerini (paket klasörü ya da `%APPDATA%\YtUploader`), `%USERPROFILE%\.yt-uploader` yedeğini ve `YtUploader/google-oauth` girişini **kopyalar**; eskilerine dokunmaz. Kuyruktan yalnızca bitmiş videolar gelir ve klasör senkronu kapalı başlar, böylece iki uygulama kuruluyken aynı video iki kez yüklenmez.
 
@@ -42,6 +42,18 @@ Proje klasörünün yolu uzunsa Windows'ta `LNK1104` hatası çıkar (MAX_PATH).
 ```powershell
 $env:CARGO_TARGET_DIR = "C:\t\uplech"
 cargo run
+```
+
+## Google istemcisi
+
+Yayınlanan paketlere tek bir Google istemcisi derleme sırasında gömülür: `UPLECH_OAUTH_CLIENT` ortam değişkeni istemcinin JSON içeriğini taşır (`src/oauth.rs`, `BUILT_IN_CLIENT`). Değişken yoksa uygulama eski düzende çalışır; karşılama ekranları istemci oluşturmayı anlatır ve Ayarlar'da dosya seçme alanı görünür. Kaynaktan derleyenler kendi istemcilerini kullanır. İstemciyi depoya ekleme, YouTube politikası bunu yasaklar.
+
+## Tanıtım sitesi
+
+`site/build.py`, ana sayfayı ve `PRIVACY*.md` dosyalarından gizlilik sayfalarını `dist/site` içine üretir. Netlify aynı komutu `netlify.toml`'dan çalıştırır.
+
+```powershell
+pip install markdown; python site/build.py
 ```
 
 ## MSIX paketi

@@ -89,13 +89,7 @@ Only trust the certificate if you downloaded it from this repository: Windows wi
 
 ### Connect your YouTube channel
 
-Uplech uploads with your own free Google API key. The welcome screens walk you through it once, in about five minutes:
-
-1. Create a project in [Google Cloud Console](https://console.cloud.google.com/projectcreate) and enable the [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com).
-2. Set up the [consent screen](https://console.cloud.google.com/auth/overview) with the audience **External** and add your own Google account as a test user.
-3. Create a [client](https://console.cloud.google.com/auth/clients) of the type **Desktop app**, download its JSON file, and choose it in Uplech.
-
-With the first upload, your browser opens so you can sign in to Google.
+Add a video. With the first upload your browser opens so you can sign in to Google; choose the account that has your YouTube channel. There is nothing else to set up.
 
 ### Build from source
 
@@ -109,15 +103,16 @@ cargo run --release
 
 If the linker fails with `LNK1104`, the path is too long: set `CARGO_TARGET_DIR` to a short folder such as `C:\t`. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (Turkish) explains the code and the MSIX package.
 
+A build from source contains no Google client, so its welcome screens show you how to create your own for free.
+
 ## Good to know
 
 - **Synced files are deleted permanently by default.** New folders start with **Delete permanently**, which skips the Recycle Bin. It happens only after YouTube has finished processing and only if the file has not changed. Choose another action when you add the folder, or change the default in **Settings**.
 - Videos you add by hand always keep their file.
 - Folder sync works while Uplech is running, the tray included. Subfolders are not scanned.
 - New uploads are private unless you choose otherwise.
-- Google allows [100 uploads a day](https://developers.google.com/youtube/v3/determine_quota_cost) per API project by default. YouTube may also limit your channel.
-- While your Google project is in **Testing**, Google ends the sign-in after 7 days. Uplech then opens the browser again.
-- Keep `client_secret.json` to yourself, and never attach it or `state.json` to an issue.
+- YouTube gives Uplech [a daily upload allowance](https://developers.google.com/youtube/v3/determine_quota_cost) shared by everyone who uses it. When it is used up, Uplech tells you, and you can try again after midnight Pacific Time. YouTube may also limit your channel.
+- Never attach `state.json` to an issue; it contains links to unfinished uploads.
 
 ## Notices & privacy
 
@@ -148,15 +143,11 @@ Both languages sit side by side in the code, through `l(...)` and `t!(...)` from
 
 ### Is it free?
 
-Yes. The app is free and open source, and the Google API key costs nothing and needs no card.
-
-### Why do I need my own Google key?
-
-Uplech has no server and ships no shared key. With your own, the daily limit is yours alone and nobody stands between you and YouTube.
+Yes. The app is free and open source.
 
 ### Google says the app is not verified. Is that normal?
 
-Yes. The app Google means is the project you created yourself. Check that the name is yours, then choose **Continue**.
+Google shows this until it has reviewed Uplech. Check that the name on the page is **Uplech** and that you installed the app from this repository or the Microsoft Store. If you would rather wait, come back after the review.
 
 ### Does Uplech see my password?
 

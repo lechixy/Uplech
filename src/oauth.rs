@@ -38,12 +38,59 @@ struct ClientSecretFile {
     installed: ClientSecret,
 }
 
+/// The client JSON of the official builds, set only while building them (see
+/// docs/GOOGLE.md). It must never be in the repository: YouTube's policies
+/// forbid API credentials in open source projects.
+const BUILT_IN_CLIENT: Option<&str> = option_env!("UPLECH_OAUTH_CLIENT");
+
+/// Where the OAuth client comes from.
+#[derive(Clone)]
+pub enum ClientSource {
+    /// Compiled into an official build.
+    BuiltIn,
+    /// A `client_secret.json` chosen by whoever built the app from source.
+    File(PathBuf),
+}
+
+impl ClientSource {
+    /// The built-in client if this build has one, else `file` if it exists.
+    pub fn find(file: PathBuf) -> Option<Self> {
+        if has_built_in_client() {
+            Some(Self::BuiltIn)
+        } else {
+            file.exists().then_some(Self::File(file))
+        }
+    }
+
+    pub fn file(&self) -> Option<&Path> {
+        match self {
+            Self::BuiltIn => None,
+            Self::File(path) => Some(path),
+        }
+    }
+
+    pub fn load(&self) -> Result<ClientSecret> {
+        match self {
+            Self::BuiltIn => parse_client(BUILT_IN_CLIENT.unwrap_or_default()),
+            Self::File(path) => load_client_secret(path),
+        }
+    }
+}
+
+pub fn has_built_in_client() -> bool {
+    BUILT_IN_CLIENT.is_some_and(|json| !json.trim().is_empty())
+}
+
 /// Reads the `client_secret_*.json` downloaded from Google Cloud Console
 /// (OAuth client of type "Desktop app").
 pub fn load_client_secret(path: &Path) -> Result<ClientSecret> {
     let text = std::fs::read_to_string(path)
         .with_context(|| t!("{} okunamadı", "Could not read {}", path.display()))?;
-    let file: ClientSecretFile = serde_json::from_str(&text)
+    parse_client(&text)
+}
+
+fn parse_client(text: &str) -> Result<ClientSecret> {
+    let file: ClientSecretFile = serde_json::from_str(text)
         .context(crate::i18n::l("client_secret.json içinde 'installed' bölümü yok (OAuth istemcisi 'Desktop app' olmalı)", "client_secret.json has no 'installed' section (the OAuth client must be a 'Desktop app')"))?;
     Ok(file.installed)
 }

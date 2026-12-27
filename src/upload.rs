@@ -338,13 +338,34 @@ fn start_session(
         .send()?;
     let status = resp.status();
     if !status.is_success() {
-        { let body = resp.text()?; bail!("{}", t!("yükleme oturumu açılamadı ({status}): {body}", "could not start the upload session ({status}): {body}")); }
+        let body = resp.text()?;
+        if let Some(text) = limit_text(&body) {
+            bail!("{text}");
+        }
+        bail!("{}", t!("yükleme oturumu açılamadı ({status}): {body}", "could not start the upload session ({status}): {body}"));
     }
     resp.headers()
         .get(LOCATION)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned)
         .ok_or_else(|| anyhow!("{}", crate::i18n::l("yanıtta Location başlığı yok", "no Location header in the response")))
+}
+
+/// Explains Google's two daily limits, which the raw JSON error hides:
+/// the app's API quota (shared by everyone using it) and the channel's own.
+fn limit_text(body: &str) -> Option<&'static str> {
+    let error = serde_json::from_str::<serde_json::Value>(body).ok()?;
+    match error["error"]["errors"][0]["reason"].as_str()? {
+        "quotaExceeded" | "dailyLimitExceeded" => Some(crate::i18n::l(
+            "Uplech'in YouTube'dan aldığı günlük yükleme hakkı doldu. Hak, Pasifik saatiyle gece yarısı yenilenir; sonra yeniden dene.",
+            "Uplech's daily upload allowance from YouTube is used up. It renews at midnight Pacific Time; try again after that.",
+        )),
+        "uploadLimitExceeded" => Some(crate::i18n::l(
+            "Kanalın YouTube'daki yükleme sınırına ulaştı. Yarın yeniden dene.",
+            "Your channel reached YouTube's upload limit. Try again tomorrow.",
+        )),
+        _ => None,
+    }
 }
 
 fn query_status(
@@ -415,6 +436,15 @@ fn handle_chunk_response(resp: Response) -> Result<ChunkOutcome> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_limits_are_explained() {
+        let body = |reason: &str| format!(r#"{{"error":{{"code":403,"errors":[{{"reason":"{reason}"}}]}}}}"#);
+        assert!(limit_text(&body("quotaExceeded")).is_some());
+        assert_ne!(limit_text(&body("quotaExceeded")), limit_text(&body("uploadLimitExceeded")));
+        assert_eq!(limit_text(&body("forbidden")), None);
+        assert_eq!(limit_text("<html>"), None);
+    }
 
     #[test]
     fn bucket_allows_a_burst_then_paces() {

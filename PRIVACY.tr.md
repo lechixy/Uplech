@@ -8,7 +8,7 @@ Uplech, bilgisayarındaki videoları YouTube kanalına yükleyen bir Windows uyg
 
 ## Kısaca
 
-Uplech'in sunucusu, reklamı ve kullanım takibi yoktur. Geliştiriciye hiçbir verin ulaşmaz. Uygulama işini yapmak için Google ve YouTube ile, yeni sürümlere bakmak için GitHub ile konuşur.
+Uplech'in sunucusu, reklamı ve kullanım takibi yoktur. Geliştirici videolarını, hesabını ve girişini göremez. Uygulama işini yapmak için Google ve YouTube ile, yeni sürümlere bakmak için GitHub ile konuşur.
 
 ## YouTube API Hizmetleri
 
@@ -21,7 +21,6 @@ Uplech, [YouTube API Hizmetleri](https://developers.google.com/youtube)'ni kulla
 | Seçtiğin video, küçük resim ve altyazılar ile izlediğin klasörlere gelen yeni videolar | YouTube'a yüklemek için | Bilgisayarında; YouTube'a yüklenir |
 | Başlık, açıklama, etiket ve diğer video bilgileri | Videonla birlikte yayınlamak için | Bilgisayarında; YouTube'a gönderilir |
 | Google giriş token'ları | Senin adına yükleme yapmak için | Windows Kimlik Bilgisi Yöneticisi |
-| Verdiğin Google OAuth istemci dosyası | Kendi Google projenle giriş yapmak için | Bilgisayarında; içindeki değerler girişte Google'a gönderilir |
 | Yüklediklerinin işlenme durumu, küçük resimleri ve bağlantıları ile oynatma listelerinin adları | İlerlemeyi göstermek ve liste seçtirmek için | Bilgisayarında |
 | Ayarlar ve izlenen klasörlerin listesi | Seçimlerini hatırlamak için | Bilgisayarında |
 
@@ -33,10 +32,15 @@ Uygulamanın Google'dan istediği izinler:
 - `youtube.readonly`: yüklediklerinin işlenme durumunu ve oynatma listelerini okumak
 - `youtube.force-ssl`: videoyu oynatma listesine eklemek ve altyazı yüklemek
 
+Uplech, Google API'lerinden aldığı bilgileri kullanırken ve başka uygulamalara aktarırken, Sınırlı Kullanım şartları dahil [Google API Hizmetleri Kullanıcı Verileri Politikası](https://developers.google.com/terms/api-services-user-data-policy)'na uyar.
+
 ## Veriler kime gider
 
 - **Google ve YouTube**, videolarını, bilgilerini ve giriş isteklerini alır.
+- **Geliştirici**, Google Cloud'da yalnızca toplamları görür: örneğin Uplech'in bir günde kaç istek gönderdiğini ve kaçının başarısız olduğunu. Bu sayılar isteği kimin yaptığını ya da hangi videoyla ilgili olduğunu göstermez.
 - **GitHub**, uygulama açıldıktan kısa süre sonra, güncelleme denetlediğinde ve güncelleme indirdiğinde bir istek alır. Her web isteği gibi bunda da IP adresin, ayrıca uygulamanın adı ve sürümü bulunur. Ayrıntılar [GitHub Gizlilik Bildirimi](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)'nde.
+
+Uplech'i kaynaktan derlersen kendi Google istemcini kullanırsın. Dosyası bilgisayarında kalır, toplamlar da kendi Google projende görünür.
 
 Uplech verilerini satmaz, başka kimseyle paylaşmaz, çerez kullanmaz. Uygulamayı Microsoft Store'dan kurduysan mağaza verilerini Microsoft kendi gizlilik bildirimine göre işler.
 

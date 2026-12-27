@@ -337,7 +337,7 @@ pub enum Event {
 }
 
 pub struct Env {
-    pub secret_path: PathBuf,
+    pub client: oauth::ClientSource,
     pub tokens: oauth::TokenStore,
     /// Where downloaded thumbnails go.
     pub thumbnail_dir: PathBuf,
@@ -359,7 +359,7 @@ pub fn run(env: Env, job: JobRecord, controls: Controls, tx: async_channel::Send
 }
 
 fn run_inner(env: &Env, job: &JobRecord, controls: &Controls, send: &dyn Fn(Event)) -> Result<()> {
-    let secret = oauth::load_client_secret(&env.secret_path)?;
+    let secret = env.client.load()?;
     let token = || oauth::get_access_token(&secret, &env.tokens);
 
     let id = match &job.video_id {
@@ -456,7 +456,7 @@ pub fn fetch_missing_thumbnail(env: Env, job_id: u64, video_id: String, tx: asyn
     if !env.tokens.has_token() {
         return;
     }
-    let result = oauth::load_client_secret(&env.secret_path)
+    let result = env.client.load()
         .and_then(|secret| oauth::get_access_token(&secret, &env.tokens))
         .and_then(|token| status::fetch(&token, &video_id))
         .and_then(|(_, url)| match url {

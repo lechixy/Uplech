@@ -1,0 +1,4 @@
+# The public site Google asks for; see docs/GOOGLE.md.
+[build]
+  command = "pip install markdown && python site/build.py"
+  publish = "dist/site"

@@ -1,11 +1,34 @@
 //! The welcome screens shown once, on a first install: what Uplech is for,
-//! how to get a Google OAuth client (the step people most often give up
-//! on, so it is split into three short pages), a few settings, and a send-off.
+//! a few settings, and a send-off. Builds without a built-in Google client
+//! also explain how to create one, split into three short pages.
 
 use super::*;
 
-/// Screens in order. Google's setup is 2a, 2b and 2c.
-const STEPS: [&str; 6] = ["1", "2a", "2b", "2c", "3", "4"];
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Mission,
+    GoogleProject,
+    GoogleConsent,
+    GoogleClient,
+    Settings,
+    Ready,
+}
+
+/// Pages in order with their step numbers. Google's setup is 2a, 2b and 2c.
+fn pages() -> &'static [(Page, &'static str)] {
+    if oauth::has_built_in_client() {
+        &[(Page::Mission, "1"), (Page::Settings, "2"), (Page::Ready, "3")]
+    } else {
+        &[
+            (Page::Mission, "1"),
+            (Page::GoogleProject, "2a"),
+            (Page::GoogleConsent, "2b"),
+            (Page::GoogleClient, "2c"),
+            (Page::Settings, "3"),
+            (Page::Ready, "4"),
+        ]
+    }
+}
 
 const CONSOLE_NEW_PROJECT: &str = "https://console.cloud.google.com/projectcreate";
 const CONSOLE_YOUTUBE_API: &str = "https://console.cloud.google.com/apis/library/youtube.googleapis.com";
@@ -15,9 +38,11 @@ const CONSOLE_CLIENTS: &str = "https://console.cloud.google.com/auth/clients";
 
 impl UploaderApp {
     pub(crate) fn onboarding(&self, cx: &mut Context<Self>) -> AnyElement {
-        let step = self.onboarding_step.min(STEPS.len() - 1);
-        let (title, lead, body) = match step {
-            0 => (
+        let pages = pages();
+        let step = self.onboarding_step.min(pages.len() - 1);
+        let (page, number) = pages[step];
+        let (title, lead, body) = match page {
+            Page::Mission => (
                 l("Uplech'e hoş geldin", "Welcome to Uplech"),
                 l(
                     "Videolarını YouTube'a yüklemek, sekme sekme beklemekten ibaret olmamalı.",
@@ -25,7 +50,7 @@ impl UploaderApp {
                 ),
                 self.mission(cx),
             ),
-            1 => (
+            Page::GoogleProject => (
                 l("Google anahtarın: proje ve API", "Your Google key: project and API"),
                 l(
                     "Uplech, senin adına yükleme yapabilmek için kendi Google anahtarını kullanır. Ücretsiz ve yaklaşık 5 dakika sürer; üç kısa adımda gidelim.",
@@ -33,7 +58,7 @@ impl UploaderApp {
                 ),
                 self.google_project(cx),
             ),
-            2 => (
+            Page::GoogleConsent => (
                 l("İzin ekranı ve test kullanıcısı", "Consent screen and test user"),
                 l(
                     "Google, uygulamaya kimin giriş yapabileceğini bilmek ister. Burada yalnızca sen olacaksın.",
@@ -41,7 +66,7 @@ impl UploaderApp {
                 ),
                 self.google_consent(cx),
             ),
-            3 => (
+            Page::GoogleClient => (
                 l("İstemciyi oluştur ve dosyayı seç", "Create the client and choose the file"),
                 l(
                     "Son adım: bir masaüstü istemcisi oluştur, JSON dosyasını indir ve buradan seç.",
@@ -49,12 +74,12 @@ impl UploaderApp {
                 ),
                 self.google_client(cx),
             ),
-            4 => (
+            Page::Settings => (
                 l("Kendine göre ayarla", "Make it yours"),
                 l("Bunların hepsini sonra Ayarlar'dan değiştirebilirsin.", "You can change all of this later in Settings."),
                 self.quick_settings(cx),
             ),
-            _ => (
+            Page::Ready => (
                 l("Hazırsın!", "You're ready!"),
                 l("Umarız Uplech'i keyifle kullanırsın.", "We hope you enjoy Uplech."),
                 self.ready(cx),
@@ -69,7 +94,7 @@ impl UploaderApp {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.primary)
-                    .child(t!("ADIM {} / 4", "STEP {} OF 4", STEPS[step])),
+                    .child(t!("ADIM {} / {}", "STEP {} OF {}", number, pages[pages.len() - 1].1)),
             )
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child(title))
             .child(div().text_color(theme.muted_foreground).child(lead));
@@ -85,7 +110,7 @@ impl UploaderApp {
             cx,
         );
 
-        let last = step == STEPS.len() - 1;
+        let last = step == pages.len() - 1;
         let footer = h_flex()
             .w_full()
             .gap_2()
@@ -117,7 +142,7 @@ impl UploaderApp {
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.finish_onboarding(cx)))
             } else {
                 // 2c can be left for later: without the file, Settings asks again.
-                let label = if step == 3 && self.secret_path.is_none() {
+                let label = if page == Page::GoogleClient && self.client.is_none() {
                     l("Sonra yaparım", "I'll do it later")
                 } else {
                     l("İleri", "Next")
@@ -151,7 +176,7 @@ impl UploaderApp {
 
     fn onboarding_go(&mut self, by: isize, cx: &mut Context<Self>) {
         self.onboarding_forward = by > 0;
-        self.onboarding_step = self.onboarding_step.saturating_add_signed(by).min(STEPS.len() - 1);
+        self.onboarding_step = self.onboarding_step.saturating_add_signed(by).min(pages().len() - 1);
         cx.notify();
     }
 
@@ -163,7 +188,7 @@ impl UploaderApp {
 
     fn step_dots(&self, step: usize, cx: &App) -> Div {
         let theme = cx.theme();
-        h_flex().gap_1p5().items_center().children((0..STEPS.len()).map(|i| {
+        h_flex().gap_1p5().items_center().children((0..pages().len()).map(|i| {
             let current = i == step;
             div()
                 .h(px(8.))
@@ -236,10 +261,10 @@ impl UploaderApp {
             .child(point(
                 2,
                 "key-round",
-                l("Senin anahtarın, senin hesabın", "Your key, your account"),
+                l("Arada sunucu yok", "No server in between"),
                 l(
-                    "Uplech bir sunucu kullanmaz; videoların doğrudan senin bilgisayarından YouTube'a gider.",
-                    "Uplech has no server in between; your videos go straight from your computer to YouTube.",
+                    "Videoların doğrudan senin bilgisayarından YouTube'a gider. Şifreni yalnızca Google'ın sayfasına yazarsın.",
+                    "Your videos go straight from your computer to YouTube. You type your password only on Google's page.",
                 ),
                 cx,
             ))
@@ -389,7 +414,7 @@ impl UploaderApp {
     }
 
     fn google_client(&self, cx: &mut Context<Self>) -> AnyElement {
-        let secret = self.secret_path.as_deref().map(file_name);
+        let secret = self.client.as_ref().and_then(|c| c.file()).map(file_name);
         let picked = secret.is_some();
         v_flex()
             .gap_4()
@@ -539,6 +564,14 @@ impl UploaderApp {
             .items_center()
             .py_4()
             .child(motion::enter(badge, "ready-badge", 700, 0.0, 0., 18., cx))
+            .child(self.tip(
+                "circle-user",
+                l(
+                    "Bir video ekle, yeter. İlk yüklemede tarayıcında Google girişi açılır; YouTube kanalının olduğu hesabı seç.",
+                    "Just add a video. On the first upload, Google sign-in opens in your browser; choose the account that has your YouTube channel.",
+                ),
+                cx,
+            ).w_full())
             .child(motion::enter(
                 div()
                     .max_w(px(480.))

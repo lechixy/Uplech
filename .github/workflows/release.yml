@@ -1,8 +1,9 @@
 # Builds, signs and attaches the MSIX to every published GitHub release.
 #
-# Needs two repository secrets (Settings > Secrets and variables > Actions):
+# Needs three repository secrets (Settings > Secrets and variables > Actions):
 #   MSIX_CERT_PFX_BASE64  the code-signing certificate (.pfx) as base64
 #   MSIX_CERT_PASSWORD    the .pfx password
+#   GOOGLE_OAUTH_CLIENT_JSON  the Google client compiled into the app (docs/GOOGLE.md)
 # The package Publisher is taken from the certificate's Subject, so it always
 # matches. Releases are tagged vX.Y.Z and X.Y.Z must equal Cargo.toml's version.
 # The release body is what the app shows as release notes. See docs/RELEASING.md.
@@ -73,7 +74,10 @@ jobs:
           Export-Certificate -Cert $cert -FilePath "dist\Uplech.cer" | Out-Null
 
       - name: Build and sign MSIX
+        env:
+          UPLECH_OAUTH_CLIENT: ${{ secrets.GOOGLE_OAUTH_CLIENT_JSON }}
         run: |
+          if (-not $env:UPLECH_OAUTH_CLIENT) { throw "Secret GOOGLE_OAUTH_CLIENT_JSON is not set; users could not sign in" }
           $publisher = Get-Content -Raw (Join-Path $env:RUNNER_TEMP "publisher.txt")
           ./packaging/build-msix.ps1 -Publisher $publisher -Thumbprint $env:THUMBPRINT -TargetDir $env:CARGO_TARGET_DIR
 

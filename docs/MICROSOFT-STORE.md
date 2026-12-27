@@ -12,13 +12,9 @@ Hazır olanlar:
 | Gizlilik politikası | [PRIVACY.md](../PRIVACY.md), [PRIVACY.tr.md](../PRIVACY.tr.md) |
 | Store paketi | `packaging/build-msix.ps1 -IdentityName …` |
 
-## Önce karar vermen gereken iki konu
+## Önce Google tarafı
 
-Bunlar başvurunun reddedilmesine yol açabilir, o yüzden paketi hazırlamadan önce oku.
-
-**1. Test edenler giriş yapamayabilir.** Microsoft'un test ekibi uygulamayı denerken Google Cloud projesi kurmak zorunda kalır. Tam test edemedikleri uygulama sertifikasyondan geçmeyebilir. Notlara deneme hesabı yazman istenir, fakat Google'ın politikası API kimlik bilgilerini (`client_secret.json`) üçüncü kişilere vermeyi yasaklıyor. En temiz yol, notlara kurulum adımlarını ve uygulamanın gerçek bir yüklemesini gösteren liste dışı bir video bağlantısı koymak. Aşağıdaki hazır not buna göre yazıldı.
-
-**2. "Herkes kendi anahtarını getirsin" düzeni gri alanda.** YouTube API Geliştirici Politikaları (III.D.1.c) her API istemcisi için tam olarak bir API projesi ister. Uplech'te ise her kullanıcı kendi projesini açıyor. Aynı politika kimlik bilgilerini açık kaynak projeye gömmeyi de yasakladığından bu düzen seçildi, ama YouTube'un bunu onayladığını söyleyen bir belge bulamadım. Büyük bir kitleye açılacaksan alternatif, tek bir proje açıp Google doğrulamasından geçmek ve kota artışı istemek. O durumda anahtarı depoya koymadan pakete ekleyecek ayrı bir çalışma gerekir.
+[GOOGLE.md](GOOGLE.md) dosyasındaki adımları bitirmeden başvurma. Paket, senin Google istemcin gömülü olarak derlenir; böylece test eden kişi bir proje kurmadan Google hesabıyla giriş yapar. Google doğrulaması tamamlanmadan başvurursan test eden kişi "doğrulanmamış uygulama" uyarısı görür.
 
 ## 1. Geliştirici hesabı
 
@@ -41,7 +37,7 @@ Bunlar başvurunun reddedilmesine yol açabilir, o yüzden paketi hazırlamadan 
 Değerleri olduğu gibi yaz. `-Thumbprint` verme, Store paketi kendisi imzalar.
 
 ```powershell
-.\packaging\build-msix.ps1 -IdentityName "IDENTITY_NAME" -Publisher "CN=PUBLISHER" -PublisherDisplayName "PUBLISHER_DISPLAY_NAME"
+.\packaging\build-msix.ps1 -IdentityName "IDENTITY_NAME" -Publisher "CN=PUBLISHER" -PublisherDisplayName "PUBLISHER_DISPLAY_NAME" -OAuthClient "$env:USERPROFILE\Documents\uplech-client.json"
 ```
 
 Sonuç: `dist\Uplech_1.0.0.0_x64_Store.msix`. Yüklediğin her yeni paketin sürümü öncekinden büyük olmalı; dördüncü hane Store'a ayrılmıştır ve 0 kalır.
@@ -95,17 +91,19 @@ Uygulama sayfasında **Start submission** de ve bölümleri doldur.
 
   > Uplech is a packaged Win32 desktop application written in Rust and needs runFullTrust to run as a full-trust process. It uses standard desktop APIs to watch folders chosen by the user, read the video files in them, delete or recycle a file after its upload if the user selected that action, store the Google sign-in in Windows Credential Manager, receive the OAuth redirect on a loopback address, and show a notification area icon. It does not request elevation and installs no services or drivers.
 
-- Notes for certification. Köşeli parantezli yeri doldur:
+- Notes for certification. Köşeli parantezli yerleri doldur:
 
-  > Uplech uploads the user's own videos to their own YouTube channel through the YouTube Data API. Each user connects a free Google Cloud OAuth client; the welcome screens explain the steps. We cannot include a client in these notes because Google's API policies do not allow sharing API credentials.
+  > Uplech uploads the user's own videos to their own YouTube channel through the YouTube Data API. No setup is needed: add a video, and the browser opens for the Google sign-in.
   >
-  > Without a Google account you can test: the welcome screens (or Skip), language and theme in Settings, adding and removing a watched folder, adding videos to the queue, the tray icon, and the About page.
+  > Test account: [Google address] / [password]. It has a YouTube channel and is used only for this test. You can also use any Google account that has a YouTube channel.
   >
-  > To test an upload: follow steps 2a to 2c in the welcome screens with any Google account that has a YouTube channel, choose the downloaded JSON file, add a short video and press "Add to queue". The browser opens for the Google sign-in. Google shows an "unverified app" notice because the project belongs to the tester; choose Continue.
+  > Steps: press Skip on the welcome screen, choose a short video on the Upload page, press "Add to queue", sign in to Google in the browser, and return to the app. The video uploads as Private. The status changes to "processing" and then to ready, and a notification appears.
   >
-  > Video of a complete upload: [unlisted YouTube link]
+  > Folder sync: on the Folders page add an empty test folder and copy a video into it. The file is deleted after the upload only while "Delete permanently" is selected for that folder.
   >
-  > Synced files are deleted after the upload only if the user keeps "Delete permanently" selected for that folder.
+  > If Google asks for extra verification because of the new location, this video shows a complete upload: [unlisted YouTube link]
+
+  Test hesabını yalnızca bu iş için aç, YouTube kanalını oluştur ve iki adımlı doğrulamayı kapalı bırak. Kendi hesabını yazma. Bilgileri depoya değil, yalnızca Partner Center'daki bu alana gir. Google yeni bir konumdan girişte yine de ek doğrulama isteyebilir; video bağlantısı bu yüzden gerekli.
 
 Bölümler tamamlanınca **Submit for certification** de. Red gelirse nedeni sertifikasyon raporunda yazar; düzeltip yeni bir başvuru oluşturursun.
 
@@ -123,7 +121,8 @@ Bölümler tamamlanınca **Submit for certification** de. Red gelirse nedeni ser
 - [ ] Windows App Certification Kit geçti
 - [ ] Klavyeyle ve ekran okuyucuyla temel adımlar denendi
 - [ ] Ekran görüntüleri yayınlanan sürümle aynı
-- [ ] Sertifikasyon notuna video bağlantısı eklendi
+- [ ] Google doğrulaması tamamlandı, "doğrulanmamış uygulama" uyarısı çıkmıyor
+- [ ] Sertifikasyon notuna test hesabı ve video bağlantısı eklendi
 
 ## Kaynaklar
 

@@ -13,7 +13,7 @@ Uplech
 Sınır: 10.000 karakter.
 
 ```text
-Uplech için YouTube kanalı olan bir Google hesabı ve kendi ücretsiz Google Cloud API istemcin gerekir. İstemciyi bir kez, yaklaşık beş dakikada oluşturursun; karşılama ekranları adım adım yol gösterir.
+Uplech için YouTube kanalı olan bir Google hesabı gerekir. Uygulama YouTube hizmetini kullanır; girişi tarayıcında, Google'ın sayfasında yaparsın.
 
 Videolarını YouTube'a yüklerken tarayıcı sekmesini açık tutmana gerek yok. Kuyruğa ekle, birkaçı aynı anda yüklensin, sen işine dön. Bağlantı kopsa da bilgisayar yeniden başlasa da yükleme kaldığı yerden sürer.
 
@@ -31,8 +31,7 @@ Arada sunucu yok. Reklam ve kullanım takibi de yok. Videolar doğrudan bilgisay
 
 BİLMEN GEREKENLER
 - Klasör senkronu Uplech açıkken çalışır, bildirim alanındayken de. Alt klasörler taranmaz.
-- Google, API projesi başına varsayılan olarak günde 100 yüklemeye izin verir. YouTube kanalına ayrıca sınır koyabilir.
-- Google projen test durumundayken Google 7 günde bir yeniden giriş ister.
+- YouTube, Uplech'e tüm kullanıcıların ortak kullandığı günlük bir yükleme hakkı verir. Hak dolarsa yüklemeyi ertesi gün yeniden deneyebilirsin. YouTube kanalına ayrıca sınır koyabilir.
 
 Uplech bağımsız bir projedir; YouTube veya Google ile bağı yoktur, onlar tarafından onaylanmaz veya desteklenmez. Uygulamayı kullanarak YouTube Hizmet Şartları'nı kabul edersin.
 ```
@@ -92,7 +91,7 @@ En fazla 200 karakter.
 | `2-details.png` | Kategori, etiket, oynatma listesi ve yayın zamanı tek yerde |
 | `3-folders.png` | İzlenen klasöre gelen videolar kendiliğinden yüklenir |
 | `4-settings.png` | Açık ya da koyu tema, istediğin varsayılanlar |
-| `5-welcome.png` | Karşılama ekranları kurulumda yol gösterir |
+| `5-welcome.png` | Kısa bir karşılama, sonra yüklemeye hazırsın |
 
 ## Tanıtım videosu (Trailer)
 

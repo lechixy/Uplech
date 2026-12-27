@@ -371,23 +371,24 @@ impl Storage {
     }
 }
 
-fn worker_env(secret: &Path, storage: &Storage) -> queue::Env {
+fn worker_env(client: &oauth::ClientSource, storage: &Storage) -> queue::Env {
     queue::Env {
-        secret_path: secret.to_owned(),
+        client: client.clone(),
         tokens: storage.tokens.clone(),
         thumbnail_dir: storage.thumbnail_dir(),
     }
 }
 
-fn spawn_worker(secret: &Path, storage: &Storage, job: &Job, tx: &async_channel::Sender<(u64, Event)>) {
-    let env = worker_env(secret, storage);
+fn spawn_worker(client: &oauth::ClientSource, storage: &Storage, job: &Job, tx: &async_channel::Sender<(u64, Event)>) {
+    let env = worker_env(client, storage);
     let (rec, controls, tx) = (job.rec.clone(), job.controls.clone(), tx.clone());
     // reqwest::blocking must not run on GPUI's executors: use a plain thread.
     std::thread::spawn(move || queue::run(env, rec, controls, tx));
 }
 
 struct UploaderApp {
-    secret_path: Option<PathBuf>,
+    /// None until a client file is chosen; official builds have one built in.
+    client: Option<oauth::ClientSource>,
     storage: Storage,
     pending: Vec<PathBuf>,
     title: Entity<InputState>,
@@ -714,7 +715,7 @@ impl UploaderApp {
             new_privacy: saved.default_privacy,
             new_after: saved.default_after,
             new_include_existing: false,
-            secret_path: secret_file.exists().then_some(secret_file),
+            client: oauth::ClientSource::find(secret_file),
             storage,
             pending: Vec::new(),
             title,
@@ -790,9 +791,9 @@ impl UploaderApp {
             });
         }
         // Watching processing is read-only, so it restarts by itself.
-        if let Some(secret) = this.secret_path.clone() {
+        if let Some(client) = this.client.clone() {
             for job in this.jobs.iter().filter(|j| j.rec.stage == Stage::Processing) {
-                spawn_worker(&secret, &this.storage, job, &this.tx);
+                spawn_worker(&client, &this.storage, job, &this.tx);
             }
             // Videos finished before thumbnails existed (or whose file was lost).
             for job in this.jobs.iter().filter(|j| {
@@ -800,7 +801,7 @@ impl UploaderApp {
                     && j.rec.video_id.as_deref().is_some_and(|id| !thumbs::is_youtube(j.rec.thumbnail.as_ref(), id))
             }) {
                 if let Some(video_id) = job.rec.video_id.clone() {
-                    let (env, id, tx) = (worker_env(&secret, &this.storage), job.rec.id, this.tx.clone());
+                    let (env, id, tx) = (worker_env(&client, &this.storage), job.rec.id, this.tx.clone());
                     std::thread::spawn(move || queue::fetch_missing_thumbnail(env, id, video_id, tx));
                 }
             }
@@ -843,7 +844,7 @@ impl UploaderApp {
         let prefs = queue::Saved { jobs, ..saved };
         let _ = std::fs::create_dir_all(&backup).and_then(|_| {
             queue::save(&backup.join(paths::BACKUP_FILE), &prefs).map_err(std::io::Error::other)?;
-            match &self.secret_path {
+            match self.client.as_ref().and_then(|c| c.file()) {
                 Some(secret) if !backup.join(paths::SECRET_FILE).exists() => {
                     std::fs::copy(secret, backup.join(paths::SECRET_FILE)).map(|_| ())
                 }
@@ -854,7 +855,7 @@ impl UploaderApp {
 
     /// Starts queued jobs while upload slots are free. Processing does not use a slot.
     fn schedule(&mut self) {
-        let Some(secret) = self.secret_path.clone() else {
+        let Some(client) = self.client.clone() else {
             if self.jobs.iter().any(|j| j.rec.stage == Stage::Queued) {
                 self.notice = l("Yüklemeye başlamak için client_secret.json seç", "Choose client_secret.json in Settings to start uploading").into();
             }
@@ -870,7 +871,7 @@ impl UploaderApp {
             job.rec.message = l("Başlıyor…", "Starting…").into();
             job.controls.pause.store(false, Ordering::Relaxed);
             job.rate.reset();
-            spawn_worker(&secret, &self.storage, job, &self.tx);
+            spawn_worker(&client, &self.storage, job, &self.tx);
             active += 1;
         }
         self.persist();
@@ -1090,7 +1091,7 @@ impl UploaderApp {
                 .and_then(|_| if chosen == target { Ok(0) } else { std::fs::copy(&chosen, &target) });
             match copied.map_err(anyhow::Error::from).and_then(|_| oauth::load_client_secret(&target).map(|_| ())) {
                 Ok(()) => {
-                    this.secret_path = Some(target);
+                    this.client = Some(oauth::ClientSource::File(target));
                     this.notice = "".into();
                     this.schedule();
                 }
@@ -1209,7 +1210,7 @@ impl UploaderApp {
     }
 
     fn load_playlists(&mut self, cx: &mut Context<Self>) {
-        let Some(secret) = self.secret_path.clone() else {
+        let Some(client) = self.client.clone() else {
             self.notice = l("Önce Ayarlar'dan client_secret.json seç", "Choose client_secret.json in Settings first").into();
             cx.notify();
             return;
@@ -1221,7 +1222,7 @@ impl UploaderApp {
         let (tokens, tx) = (self.storage.tokens.clone(), self.tx.clone());
         // May open the browser for a Google sign-in, so it runs off the UI thread.
         std::thread::spawn(move || {
-            let result = oauth::load_client_secret(&secret)
+            let result = client.load()
                 .and_then(|secret| oauth::get_access_token(&secret, &tokens))
                 .and_then(|token| extras::list_playlists(&token))
                 .map_err(|e| format!("{e:#}"));
@@ -2754,7 +2755,7 @@ impl UploaderApp {
     }
 
     fn settings_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let secret = self.secret_path.as_deref().map(file_name);
+        let secret = self.client.as_ref().and_then(|c| c.file()).map(file_name);
         let signed_in = self.storage.tokens.has_token();
         let section = |title: &'static str| GroupBox::new().outline().title(title);
         let form = || Form::new().label_layout(Axis::Horizontal).label_width(px(170.));
@@ -2857,7 +2858,9 @@ impl UploaderApp {
                                         ),
                                 ),
                         )
-                        .child(
+                        // Only when building from source: official builds have a client.
+                        .when(!oauth::has_built_in_client(), |form| {
+                            form.child(
                         Field::new()
                             .label_fn(field_label("key-round", l("OAuth istemcisi", "OAuth client")))
                             .description(l("Google Cloud'dan indirilen client_secret.json. Giriş tarayıcıda yapılır.", "The client_secret.json downloaded from Google Cloud. You sign in in the browser."))
@@ -2877,7 +2880,8 @@ impl UploaderApp {
                                             })),
                                     ),
                             ),
-                    ),
+                            )
+                        }),
                 ),
             )
             .child(
