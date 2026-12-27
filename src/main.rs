@@ -86,6 +86,7 @@ const APP_ICONS: &[(&str, &[u8])] = &[
     ("app-icons/rotate-ccw.svg", include_bytes!("../assets/icons/rotate-ccw.svg")),
     ("app-icons/external-link.svg", include_bytes!("../assets/icons/external-link.svg")),
     ("app-icons/sparkles.svg", include_bytes!("../assets/icons/sparkles.svg")),
+    ("app-icons/star.svg", include_bytes!("../assets/icons/star.svg")),
     ("app-icons/scroll-text.svg", include_bytes!("../assets/icons/scroll-text.svg")),
 ];
 
@@ -370,23 +371,24 @@ impl Storage {
     }
 }
 
-fn worker_env(secret: &Path, storage: &Storage) -> queue::Env {
+fn worker_env(client: &oauth::ClientSource, storage: &Storage) -> queue::Env {
     queue::Env {
-        secret_path: secret.to_owned(),
+        client: client.clone(),
         tokens: storage.tokens.clone(),
         thumbnail_dir: storage.thumbnail_dir(),
     }
 }
 
-fn spawn_worker(secret: &Path, storage: &Storage, job: &Job, tx: &async_channel::Sender<(u64, Event)>) {
-    let env = worker_env(secret, storage);
+fn spawn_worker(client: &oauth::ClientSource, storage: &Storage, job: &Job, tx: &async_channel::Sender<(u64, Event)>) {
+    let env = worker_env(client, storage);
     let (rec, controls, tx) = (job.rec.clone(), job.controls.clone(), tx.clone());
     // reqwest::blocking must not run on GPUI's executors: use a plain thread.
     std::thread::spawn(move || queue::run(env, rec, controls, tx));
 }
 
 struct UploaderApp {
-    secret_path: Option<PathBuf>,
+    /// None until a client file is chosen; official builds have one built in.
+    client: Option<oauth::ClientSource>,
     storage: Storage,
     pending: Vec<PathBuf>,
     title: Entity<InputState>,
@@ -444,6 +446,10 @@ struct UploaderApp {
     hwnd: isize,
     /// Newest GitHub release, once a check found one newer than this build.
     update: Option<update::Release>,
+    /// GitHub's releases, newest first. None until a check succeeds.
+    releases: Option<Vec<update::Release>>,
+    /// The first start after an update: show the notes once they are here.
+    welcome_update: bool,
     /// An update check or download is running.
     update_busy: bool,
     skipped_version: Option<String>,
@@ -458,6 +464,7 @@ struct UploaderApp {
     reduce_motion: bool,
     /// The first-run welcome screens are done; until then they cover the app.
     onboarding_done: bool,
+    star: queue::StarRequest,
     /// Which welcome screen is showing.
     onboarding_step: usize,
     /// The panel shown before the current one, to slide in from its side.
@@ -696,7 +703,7 @@ impl UploaderApp {
         }
 
         let secret_file = storage.secret_file();
-        let this = Self {
+        let mut this = Self {
             panel: Panel::Upload,
             next_folder_id: saved.folders.iter().map(|f| f.id + 1).max().unwrap_or(1),
             folders: saved.folders.into_iter().map(FolderState::new).collect(),
@@ -708,7 +715,7 @@ impl UploaderApp {
             new_privacy: saved.default_privacy,
             new_after: saved.default_after,
             new_include_existing: false,
-            secret_path: secret_file.exists().then_some(secret_file),
+            client: oauth::ClientSource::find(secret_file),
             storage,
             pending: Vec::new(),
             title,
@@ -746,6 +753,8 @@ impl UploaderApp {
             autostart: desktop::autostart_enabled(),
             hwnd,
             update: None,
+            releases: None,
+            welcome_update: false,
             update_busy: false,
             skipped_version: saved.skipped_version,
             last_seen_version: saved.last_seen_version,
@@ -755,38 +764,36 @@ impl UploaderApp {
             scan_slider,
             reduce_motion: saved.reduce_motion,
             onboarding_done: saved.onboarding_done,
+            star: saved.star,
             onboarding_step: 0,
             prev_panel: Panel::Upload,
             onboarding_forward: true,
             shown_minute: 0,
         };
-        // After an update: show what changed. A first install has nothing to compare.
-        let updated = !fresh_install && this.last_seen_version.as_deref() != Some(update::CURRENT);
-        let weak = cx.entity().downgrade();
-        window.on_next_frame(move |window, cx| {
-            let _ = weak.update(cx, |this, cx| {
-                if updated {
-                    this.show_changelog(update::CURRENT.to_string(), true, window, cx);
-                }
-                if this.last_seen_version.as_deref() != Some(update::CURRENT) {
-                    this.last_seen_version = Some(update::CURRENT.to_string());
-                    this.persist();
-                }
-            });
-        });
-        // Quietly look for a newer release a few seconds after start.
+        // After an update: show what changed, once GitHub has answered. Offline,
+        // the next start tries again. A first install has nothing to compare.
+        if this.last_seen_version.as_deref() != Some(update::CURRENT) {
+            if fresh_install {
+                this.last_seen_version = Some(update::CURRENT.to_string());
+                this.persist();
+            } else {
+                this.welcome_update = true;
+            }
+        }
+        // Quietly load the releases shortly after start; also finds a newer one.
         {
+            this.update_busy = true;
             let tx = this.tx.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(4));
-                let result = update::latest().map_err(|e| format!("{e:#}"));
+                std::thread::sleep(Duration::from_secs(2));
+                let result = update::releases().map_err(|e| format!("{e:#}"));
                 let _ = tx.send_blocking((0, Event::UpdateChecked { result, manual: false }));
             });
         }
         // Watching processing is read-only, so it restarts by itself.
-        if let Some(secret) = this.secret_path.clone() {
+        if let Some(client) = this.client.clone() {
             for job in this.jobs.iter().filter(|j| j.rec.stage == Stage::Processing) {
-                spawn_worker(&secret, &this.storage, job, &this.tx);
+                spawn_worker(&client, &this.storage, job, &this.tx);
             }
             // Videos finished before thumbnails existed (or whose file was lost).
             for job in this.jobs.iter().filter(|j| {
@@ -794,7 +801,7 @@ impl UploaderApp {
                     && j.rec.video_id.as_deref().is_some_and(|id| !thumbs::is_youtube(j.rec.thumbnail.as_ref(), id))
             }) {
                 if let Some(video_id) = job.rec.video_id.clone() {
-                    let (env, id, tx) = (worker_env(&secret, &this.storage), job.rec.id, this.tx.clone());
+                    let (env, id, tx) = (worker_env(&client, &this.storage), job.rec.id, this.tx.clone());
                     std::thread::spawn(move || queue::fetch_missing_thumbnail(env, id, video_id, tx));
                 }
             }
@@ -824,6 +831,7 @@ impl UploaderApp {
             scan_secs: self.scan_secs,
             reduce_motion: self.reduce_motion,
             onboarding_done: self.onboarding_done,
+            star: self.star.clone(),
         };
         if let Err(e) = queue::save(&self.storage.state_file(), &saved) {
             self.notice = t!("Kuyruk kaydedilemedi: {e:#}", "Could not save the queue: {e:#}").into();
@@ -836,7 +844,7 @@ impl UploaderApp {
         let prefs = queue::Saved { jobs, ..saved };
         let _ = std::fs::create_dir_all(&backup).and_then(|_| {
             queue::save(&backup.join(paths::BACKUP_FILE), &prefs).map_err(std::io::Error::other)?;
-            match &self.secret_path {
+            match self.client.as_ref().and_then(|c| c.file()) {
                 Some(secret) if !backup.join(paths::SECRET_FILE).exists() => {
                     std::fs::copy(secret, backup.join(paths::SECRET_FILE)).map(|_| ())
                 }
@@ -847,7 +855,7 @@ impl UploaderApp {
 
     /// Starts queued jobs while upload slots are free. Processing does not use a slot.
     fn schedule(&mut self) {
-        let Some(secret) = self.secret_path.clone() else {
+        let Some(client) = self.client.clone() else {
             if self.jobs.iter().any(|j| j.rec.stage == Stage::Queued) {
                 self.notice = l("Yüklemeye başlamak için client_secret.json seç", "Choose client_secret.json in Settings to start uploading").into();
             }
@@ -863,7 +871,7 @@ impl UploaderApp {
             job.rec.message = l("Başlıyor…", "Starting…").into();
             job.controls.pause.store(false, Ordering::Relaxed);
             job.rate.reset();
-            spawn_worker(&secret, &self.storage, job, &self.tx);
+            spawn_worker(&client, &self.storage, job, &self.tx);
             active += 1;
         }
         self.persist();
@@ -877,6 +885,10 @@ impl UploaderApp {
             }
             Event::UpdateChecked { result, manual } => {
                 self.on_update_checked(result, manual, window, cx);
+                // The automatic check comes shortly after start: a calm moment.
+                if !manual {
+                    self.maybe_ask_for_star(window, cx);
+                }
                 return;
             }
             Event::UpdateDownloaded(result) => {
@@ -890,6 +902,16 @@ impl UploaderApp {
                     }
                     Err(e) => self.notice = t!("Güncelleme indirilemedi: {e}", "Could not download the update: {e}").into(),
                 }
+                cx.notify();
+                return;
+            }
+            Event::RevokeFailed(e) => {
+                self.info = "".into();
+                self.notice = t!(
+                    "Bu bilgisayardaki giriş silindi ama Google'daki izin geri alınamadı: {e}. Hakkında > Google izinleri'nden kaldırabilirsin.",
+                    "The sign-in was removed from this computer, but Google's permission could not be withdrawn: {e}. You can remove it from About > Google permissions."
+                )
+                .into();
                 cx.notify();
                 return;
             }
@@ -939,7 +961,7 @@ impl UploaderApp {
                 job.rec.extras_done = true;
                 job.rec.extras_note = Some(note);
             }
-            Event::Playlists(_) | Event::UpdateChecked { .. } | Event::UpdateDownloaded(_) => unreachable!("handled above"),
+            Event::Playlists(_) | Event::UpdateChecked { .. } | Event::UpdateDownloaded(_) | Event::RevokeFailed(_) => unreachable!("handled above"),
             Event::Paused if job.cancel_requested => {
                 // The worker has stopped; the YouTube session is abandoned
                 // and expires on its own.
@@ -1069,7 +1091,7 @@ impl UploaderApp {
                 .and_then(|_| if chosen == target { Ok(0) } else { std::fs::copy(&chosen, &target) });
             match copied.map_err(anyhow::Error::from).and_then(|_| oauth::load_client_secret(&target).map(|_| ())) {
                 Ok(()) => {
-                    this.secret_path = Some(target);
+                    this.client = Some(oauth::ClientSource::File(target));
                     this.notice = "".into();
                     this.schedule();
                 }
@@ -1078,9 +1100,22 @@ impl UploaderApp {
         });
     }
 
-    fn sign_out(&mut self, cx: &mut Context<Self>) {
+    fn sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.storage.tokens.clear() {
-            Ok(()) => {
+            Ok(token) => {
+                // Withdraw the permission at Google too, not only the local copy.
+                if let Some(token) = token {
+                    let tx = self.tx.clone();
+                    std::thread::spawn(move || {
+                        if let Err(e) = oauth::revoke(&token) {
+                            let _ = tx.send_blocking((0, Event::RevokeFailed(format!("{:#}", e))));
+                        }
+                    });
+                }
+                // Read from the account, so it goes with the sign-in.
+                self.playlists.clear();
+                self.rebuild_selects(window, cx);
+                self.persist();
                 self.info = l(
                     "Google oturumu kapatıldı. Sonraki yüklemede yeniden giriş istenir.",
                     "Signed out of Google. The next upload asks you to sign in again.",
@@ -1175,7 +1210,7 @@ impl UploaderApp {
     }
 
     fn load_playlists(&mut self, cx: &mut Context<Self>) {
-        let Some(secret) = self.secret_path.clone() else {
+        let Some(client) = self.client.clone() else {
             self.notice = l("Önce Ayarlar'dan client_secret.json seç", "Choose client_secret.json in Settings first").into();
             cx.notify();
             return;
@@ -1187,7 +1222,7 @@ impl UploaderApp {
         let (tokens, tx) = (self.storage.tokens.clone(), self.tx.clone());
         // May open the browser for a Google sign-in, so it runs off the UI thread.
         std::thread::spawn(move || {
-            let result = oauth::load_client_secret(&secret)
+            let result = client.load()
                 .and_then(|secret| oauth::get_access_token(&secret, &tokens))
                 .and_then(|token| extras::list_playlists(&token))
                 .map_err(|e| format!("{e:#}"));
@@ -1626,10 +1661,41 @@ fn dialog_body(id: &'static str, subtitle: Option<Div>, notes: TextView, max_h: 
         .child(motion::enter(notes, SharedString::from(format!("{id}-notes-in")), 560, 0.3, 0., 14., cx))
 }
 
+fn notes_or_placeholder(release: &update::Release) -> String {
+    match release.notes() {
+        "" => l("Bu sürüm için not yazılmamış.", "This release has no notes.").to_owned(),
+        notes => notes.to_owned(),
+    }
+}
+
 /// When this build of the app was put on the machine, from its exe's time.
 fn installed_at() -> Option<u64> {
     let modified = std::env::current_exe().ok()?.metadata().ok()?.modified().ok()?;
     modified.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs())
+}
+
+/// Privacy policy, YouTube's terms and Google's page for withdrawing access:
+/// YouTube's API policies ask every client to show these.
+fn legal_links(id: &'static str, cx: &App) -> Div {
+    let link = |name: &str, label: &'static str, url: &'static str| {
+        div()
+            .id(SharedString::from(format!("{id}-{name}")))
+            .cursor_pointer()
+            .text_color(cx.theme().primary)
+            .hover(|s| s.underline())
+            .child(label)
+            .on_click(move |_, _, cx| cx.open_url(url))
+    };
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .justify_center()
+        .gap_4()
+        .pt_2()
+        .text_xs()
+        .child(link("privacy", l("Gizlilik politikası", "Privacy policy"), l(update::PRIVACY_URL_TR, update::PRIVACY_URL_EN)))
+        .child(link("terms", l("YouTube Hizmet Şartları", "YouTube Terms of Service"), "https://www.youtube.com/t/terms"))
+        .child(link("permissions", l("Google izinleri", "Google permissions"), "https://security.google.com/settings/security/permissions"))
 }
 
 /// A slider with its current value shown at the end.
@@ -1872,36 +1938,49 @@ impl UploaderApp {
         cx.notify();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = update::latest().map_err(|e| format!("{e:#}"));
+            let result = update::releases().map_err(|e| format!("{e:#}"));
             let _ = tx.send_blocking((0, Event::UpdateChecked { result, manual }));
         });
     }
 
     fn on_update_checked(
         &mut self,
-        result: Result<Option<update::Release>, String>,
+        result: Result<Vec<update::Release>, String>,
         manual: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.update_busy = false;
-        match result {
-            Ok(Some(release)) if update::is_newer(&release.version, update::CURRENT) => {
+        let releases = match result {
+            Ok(releases) => releases,
+            Err(e) => {
+                if manual {
+                    self.notice = t!("Güncellemeler denetlenemedi: {e}", "Could not check for updates: {e}").into();
+                }
+                cx.notify();
+                return;
+            }
+        };
+        self.update = releases.first().filter(|r| update::is_newer(&r.version, update::CURRENT)).cloned();
+        self.releases = Some(releases);
+        match &self.update {
+            Some(release) => {
                 let skipped = self.skipped_version.as_deref() == Some(release.version.as_str());
-                self.update = Some(release);
-                if manual || !skipped {
+                // The Store updates its own installs, so there it only answers a question.
+                if manual || !(skipped || desktop::from_store()) {
                     self.show_update_dialog(window, cx);
                 }
             }
-            Ok(_) => {
-                self.update = None;
-                if manual {
-                    self.info = t!("En güncel sürümü kullanıyorsun (v{}).", "You are on the latest version (v{}).", update::CURRENT).into();
-                }
+            None if manual => {
+                self.info = t!("En güncel sürümü kullanıyorsun (v{}).", "You are on the latest version (v{}).", update::CURRENT).into();
             }
-            // Offline or no releases yet: only a manual check says so.
-            Err(e) if manual => self.notice = t!("Güncellemeler denetlenemedi: {e}", "Could not check for updates: {e}").into(),
-            Err(_) => {}
+            None if self.welcome_update => self.show_changelog(update::CURRENT.to_string(), true, window, cx),
+            None => {}
+        }
+        if self.welcome_update {
+            self.welcome_update = false;
+            self.last_seen_version = Some(update::CURRENT.to_string());
+            self.persist();
         }
         cx.notify();
     }
@@ -1912,14 +1991,11 @@ impl UploaderApp {
         };
         let this = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, cx| {
-            let body = if release.body.is_empty() {
-                l("Bu sürüm için not yazılmamış.", "This release has no notes.").to_string()
-            } else {
-                release.body.clone()
-            };
+            let body = notes_or_placeholder(&release);
             let (skip, install) = (this.clone(), this.clone());
             let page = release.page.clone();
-            let has_msix = release.msix.is_some();
+            let store = desktop::from_store();
+            let has_msix = release.msix.is_some() && !store;
             let when = match &release.date {
                 Some(date) => t!("Şu an v{} kullanıyorsun · yayın: {}", "You have v{} · released {}", update::CURRENT, date),
                 None => t!("Şu an v{} kullanıyorsun", "You have v{}", update::CURRENT),
@@ -1970,12 +2046,16 @@ impl UploaderApp {
                                 .icon(app_icon(if has_msix { "download" } else { "external-link" }))
                                 .label(if has_msix {
                                     l("İndir ve kur", "Download and install")
+                                } else if store {
+                                    l("Microsoft Store'u aç", "Open Microsoft Store")
                                 } else {
                                     l("Sürüm sayfasını aç", "Open release page")
                                 })
                                 .on_click(move |_, window, cx| {
                                     if has_msix {
                                         let _ = install.update(cx, |this, cx| this.download_update(cx));
+                                    } else if store {
+                                        cx.open_url("ms-windows-store://downloadsandupdates");
                                     } else {
                                         cx.open_url(&page);
                                     }
@@ -2000,10 +2080,10 @@ impl UploaderApp {
         });
     }
 
-    /// What changed in `version` (from the built-in changelog). `after_update`
+    /// What changed in `version`, from its GitHub release. `after_update`
     /// words the title as a welcome after installing it.
     fn show_changelog(&mut self, version: String, after_update: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(notes) = update::changelog().into_iter().find(|n| n.version == version) else {
+        let Some(notes) = self.releases.iter().flatten().find(|r| r.version == version).cloned() else {
             return;
         };
         window.open_dialog(cx, move |dialog, _, cx| {
@@ -2025,7 +2105,7 @@ impl UploaderApp {
                 .child(dialog_body(
                     "changelog",
                     notes.date.clone().map(|date| div().text_sm().text_color(cx.theme().muted_foreground).child(date)),
-                    TextView::markdown("changelog-md", notes.body.clone()),
+                    TextView::markdown("changelog-md", notes_or_placeholder(&notes)),
                     px(320.),
                     cx,
                 ))
@@ -2038,6 +2118,79 @@ impl UploaderApp {
                     ),
                 )
         });
+    }
+
+    fn maybe_ask_for_star(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let due = self.star.record(now_unix() / 86_400);
+        // Not over another dialog; the next start asks instead.
+        if due && self.onboarding_done && !window.has_active_dialog(cx) {
+            self.star.asked = true;
+            window.open_dialog(cx, |dialog, _, cx| {
+                dialog
+                    .title(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(Icon::new(app_icon("star")).text_color(cx.theme().primary))
+                            .child(l("Uplech hoşuna gitti mi?", "Do you like Uplech?")),
+                    )
+                    .w(px(420.))
+                    .entrance(DialogEntrance::FadeSlide)
+                    .child(div().text_color(cx.theme().muted_foreground).child(l(
+                        "Ücretsiz ve açık kaynak. Beğendiysen GitHub'da bir yıldız bırakman yeter.",
+                        "It is free and open source. If you like it, a star on GitHub is all it takes.",
+                    )))
+                    .footer(
+                        h_flex()
+                            .w_full()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                Button::new("star-close")
+                                    .label(l("Kapat", "Close"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(Button::new("star-give").primary().icon(app_icon("star")).label(l("Yıldız ver", "Give a star")).on_click(
+                                |_, window, cx| {
+                                    cx.open_url(update::REPO_URL);
+                                    window.close_dialog(cx);
+                                },
+                            )),
+                    )
+            });
+        }
+        self.persist();
+    }
+
+    /// The standing request on the About page. Following it also cancels the dialog.
+    fn star_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        h_flex()
+            .w_full()
+            .gap_3()
+            .items_center()
+            .p_4()
+            .rounded(px(14.))
+            .bg(theme.secondary)
+            .child(Icon::new(app_icon("star")).text_color(theme.primary))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(l("Uplech'i beğendin mi?", "Enjoying Uplech?")))
+                    .child(div().text_sm().text_color(theme.muted_foreground).child(l(
+                        "GitHub'da bir yıldız bırak, bana çok destek olur.",
+                        "Leave a star on GitHub, it helps me a lot.",
+                    ))),
+            )
+            .child(Button::new("star-card").primary().small().label(l("Yıldız ver", "Give a star")).on_click(cx.listener(
+                |this, _: &ClickEvent, _, cx| {
+                    cx.open_url(update::REPO_URL);
+                    this.star.asked = true;
+                    this.persist();
+                },
+            )))
     }
 
     fn confirm_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2101,7 +2254,16 @@ impl UploaderApp {
     /// (opens GitHub), developer card, and the release notes list.
     fn about_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let changelog = update::changelog();
+        // Shown instead of the list while there is nothing to list.
+        let empty = match &self.releases {
+            Some(list) if !list.is_empty() => None,
+            Some(_) => Some(l("Henüz yayınlanmış bir sürüm yok.", "No release has been published yet.")),
+            None if self.update_busy => Some(l("Sürüm notları GitHub'dan alınıyor…", "Loading the release notes from GitHub…")),
+            None => Some(l(
+                "Sürüm notları alınamadı. İnternet bağlantını kontrol edip güncellemeleri yeniden denetle.",
+                "Could not load the release notes. Check your internet connection, then check for updates again.",
+            )),
+        };
         // Like Kick: "Last updated: date time (1 week ago)". The installed
         // exe's time is when this version arrived on the machine.
         let updated = installed_at().map(|at| {
@@ -2110,14 +2272,16 @@ impl UploaderApp {
             t!("Son güncelleme: {}", "Last updated: {}", when)
         });
         let card = |id: &'static str| v_flex().id(id).w_full().items_center().gap_0p5().p_4().rounded(px(14.)).cursor_pointer();
-        let releases: Vec<_> = changelog
-            .into_iter()
+        let releases: Vec<_> = self
+            .releases
+            .iter()
+            .flatten()
             .map(|notes| {
                 let version = notes.version.clone();
                 let summary = notes
-                    .body
+                    .notes()
                     .lines()
-                    .find(|line| !line.trim().is_empty())
+                    .find(|line| !line.trim().is_empty() && !line.starts_with('#'))
                     .unwrap_or("")
                     .trim_start_matches(['-', '*', ' '])
                     .to_string();
@@ -2196,6 +2360,7 @@ impl UploaderApp {
                     .child(div().text_sm().text_color(theme.primary).child(l("Sadece senin için 💖", "Just for you 💖")))
                     .on_click(|_, _, cx| cx.open_url("https://github.com/lechixy")),
             )
+            .child(self.star_card(cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -2223,7 +2388,9 @@ impl UploaderApp {
                             .on_click(|_, _, cx| cx.open_url(update::RELEASES_URL)),
                     ),
             )
+            .children(empty.map(|text| div().px_3().py_2().text_sm().text_color(theme.muted_foreground).child(text)))
             .child(v_flex().gap_0p5().children(releases))
+            .child(legal_links("about", cx))
     }
 
     fn upload_page(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -2588,7 +2755,7 @@ impl UploaderApp {
     }
 
     fn settings_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let secret = self.secret_path.as_deref().map(file_name);
+        let secret = self.client.as_ref().and_then(|c| c.file()).map(file_name);
         let signed_in = self.storage.tokens.has_token();
         let section = |title: &'static str| GroupBox::new().outline().title(title);
         let form = || Form::new().label_layout(Axis::Horizontal).label_width(px(170.));
@@ -2660,7 +2827,7 @@ impl UploaderApp {
                                                 .small()
                                                 .disabled(!signed_in)
                                                 .when(!signed_in, |this| this.tooltip(l("Zaten giriş yapılmamış", "You are not signed in")))
-                                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.sign_out(cx))),
+                                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.sign_out(window, cx))),
                                         ),
                                 ),
                         )
@@ -2691,7 +2858,9 @@ impl UploaderApp {
                                         ),
                                 ),
                         )
-                        .child(
+                        // Only when building from source: official builds have a client.
+                        .when(!oauth::has_built_in_client(), |form| {
+                            form.child(
                         Field::new()
                             .label_fn(field_label("key-round", l("OAuth istemcisi", "OAuth client")))
                             .description(l("Google Cloud'dan indirilen client_secret.json. Giriş tarayıcıda yapılır.", "The client_secret.json downloaded from Google Cloud. You sign in in the browser."))
@@ -2711,7 +2880,8 @@ impl UploaderApp {
                                             })),
                                     ),
                             ),
-                    ),
+                            )
+                        }),
                 ),
             )
             .child(
@@ -2992,14 +3162,23 @@ impl UploaderApp {
                     .child(buttons),
             )
             .children(show_progress.then(|| {
-                // A light sweeps over the bar while bytes are moving.
+                // A band sweeps over the filled part of the bar while bytes are moving.
                 let moving = job.rec.stage == Stage::Uploading && !stopping;
                 div()
                     .relative()
                     .overflow_hidden()
                     .rounded_full()
                     .child(Progress::new(key("progress")).value(job.progress()))
-                    .children(moving.then(|| motion::shimmer(key("shimmer"), gpui::white(), cx)).flatten())
+                    .children(moving.then(|| motion::shimmer(key("shimmer"), theme.background, cx)).flatten().map(|band| {
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(relative(job.progress() / 100.))
+                            .overflow_hidden()
+                            .child(band)
+                    }))
             }))
             .child(div().text_xs().text_color(detail_color).child(job.detail(now)))
             .children(job.rec.meta.publish_at.as_ref().map(|at| {

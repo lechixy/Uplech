@@ -7,8 +7,9 @@
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   IgnorableNamespaces="uap rescap desktop">
 
-  <!-- Publisher must equal the signing certificate's Subject exactly. -->
-  <Identity Name="Uplech" Publisher="$PUBLISHER$" Version="$VERSION$" ProcessorArchitecture="x64" />
+  <!-- Publisher must equal the signing certificate's Subject exactly. For the
+       Store, Name and Publisher come from Partner Center > Product identity. -->
+  <Identity Name="$IDENTITY_NAME$" Publisher="$PUBLISHER$" Version="$VERSION$" ProcessorArchitecture="x64" />
 
   <Properties>
     <DisplayName>Uplech</DisplayName>
@@ -29,7 +30,7 @@
     <Application Id="App" Executable="uplech.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="Uplech"
-        Description="Videoları YouTube'a kuyrukla yükler, klasörleri senkronlar."
+        Description="ms-resource:AppDescription"
         BackgroundColor="transparent"
         Square150x150Logo="Images\Square150x150Logo.png"
         Square44x44Logo="Images\Square44x44Logo.png">

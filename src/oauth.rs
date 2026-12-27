@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 /// youtube.upload for videos.insert and thumbnails.set; youtube.readonly for
 /// videos.list (processingDetails is owner-only) and playlists.list;
 /// youtube.force-ssl for playlistItems.insert and captions.insert.
@@ -37,12 +38,59 @@ struct ClientSecretFile {
     installed: ClientSecret,
 }
 
+/// The client JSON of the official builds, set only while building them (see
+/// docs/GOOGLE.md). It must never be in the repository: YouTube's policies
+/// forbid API credentials in open source projects.
+const BUILT_IN_CLIENT: Option<&str> = option_env!("UPLECH_OAUTH_CLIENT");
+
+/// Where the OAuth client comes from.
+#[derive(Clone)]
+pub enum ClientSource {
+    /// Compiled into an official build.
+    BuiltIn,
+    /// A `client_secret.json` chosen by whoever built the app from source.
+    File(PathBuf),
+}
+
+impl ClientSource {
+    /// The built-in client if this build has one, else `file` if it exists.
+    pub fn find(file: PathBuf) -> Option<Self> {
+        if has_built_in_client() {
+            Some(Self::BuiltIn)
+        } else {
+            file.exists().then_some(Self::File(file))
+        }
+    }
+
+    pub fn file(&self) -> Option<&Path> {
+        match self {
+            Self::BuiltIn => None,
+            Self::File(path) => Some(path),
+        }
+    }
+
+    pub fn load(&self) -> Result<ClientSecret> {
+        match self {
+            Self::BuiltIn => parse_client(BUILT_IN_CLIENT.unwrap_or_default()),
+            Self::File(path) => load_client_secret(path),
+        }
+    }
+}
+
+pub fn has_built_in_client() -> bool {
+    BUILT_IN_CLIENT.is_some_and(|json| !json.trim().is_empty())
+}
+
 /// Reads the `client_secret_*.json` downloaded from Google Cloud Console
 /// (OAuth client of type "Desktop app").
 pub fn load_client_secret(path: &Path) -> Result<ClientSecret> {
     let text = std::fs::read_to_string(path)
         .with_context(|| t!("{} okunamadı", "Could not read {}", path.display()))?;
-    let file: ClientSecretFile = serde_json::from_str(&text)
+    parse_client(&text)
+}
+
+fn parse_client(text: &str) -> Result<ClientSecret> {
+    let file: ClientSecretFile = serde_json::from_str(text)
         .context(crate::i18n::l("client_secret.json içinde 'installed' bölümü yok (OAuth istemcisi 'Desktop app' olmalı)", "client_secret.json has no 'installed' section (the OAuth client must be a 'Desktop app')"))?;
     Ok(file.installed)
 }
@@ -123,13 +171,30 @@ impl TokenStore {
             .context(crate::i18n::l("Giriş bilgisi Kimlik Bilgisi Yöneticisi'ne kaydedilemedi", "Could not save the sign-in to Credential Manager"))
     }
 
-    /// Signs out: forgets the stored tokens.
-    pub fn clear(&self) -> Result<()> {
+    /// Signs out: forgets the stored tokens. Returns the one to give to
+    /// [`revoke`], unless the old YtUploader still has a login: Google revokes
+    /// the whole grant, which would sign that app out too.
+    pub fn clear(&self) -> Result<Option<String>> {
+        let token = self.load().map(|t| t.refresh_token.unwrap_or(t.access_token));
         for file in &self.legacy_files {
             let _ = std::fs::remove_file(file);
         }
-        crate::secrets::delete(CREDENTIAL_TARGET)
+        crate::secrets::delete(CREDENTIAL_TARGET)?;
+        let shared = matches!(crate::secrets::read(LEGACY_CREDENTIAL_TARGET), Ok(Some(_)));
+        Ok(token.filter(|_| !shared))
     }
+}
+
+/// Tells Google to withdraw the access behind `token`.
+pub fn revoke(token: &str) -> Result<()> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()?
+        .post(REVOKE_URL)
+        .form(&[("token", token)])
+        .send()?
+        .error_for_status()?;
+    Ok(())
 }
 
 /// Copies the old app's login to this app's entry, once, when this app has
