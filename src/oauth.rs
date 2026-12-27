@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 /// youtube.upload for videos.insert and thumbnails.set; youtube.readonly for
 /// videos.list (processingDetails is owner-only) and playlists.list;
 /// youtube.force-ssl for playlistItems.insert and captions.insert.
@@ -123,13 +124,30 @@ impl TokenStore {
             .context(crate::i18n::l("Giriş bilgisi Kimlik Bilgisi Yöneticisi'ne kaydedilemedi", "Could not save the sign-in to Credential Manager"))
     }
 
-    /// Signs out: forgets the stored tokens.
-    pub fn clear(&self) -> Result<()> {
+    /// Signs out: forgets the stored tokens. Returns the one to give to
+    /// [`revoke`], unless the old YtUploader still has a login: Google revokes
+    /// the whole grant, which would sign that app out too.
+    pub fn clear(&self) -> Result<Option<String>> {
+        let token = self.load().map(|t| t.refresh_token.unwrap_or(t.access_token));
         for file in &self.legacy_files {
             let _ = std::fs::remove_file(file);
         }
-        crate::secrets::delete(CREDENTIAL_TARGET)
+        crate::secrets::delete(CREDENTIAL_TARGET)?;
+        let shared = matches!(crate::secrets::read(LEGACY_CREDENTIAL_TARGET), Ok(Some(_)));
+        Ok(token.filter(|_| !shared))
     }
+}
+
+/// Tells Google to withdraw the access behind `token`.
+pub fn revoke(token: &str) -> Result<()> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()?
+        .post(REVOKE_URL)
+        .form(&[("token", token)])
+        .send()?
+        .error_for_status()?;
+    Ok(())
 }
 
 /// Copies the old app's login to this app's entry, once, when this app has

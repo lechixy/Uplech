@@ -5,6 +5,7 @@
 #   MSIX_CERT_PASSWORD    the .pfx password
 # The package Publisher is taken from the certificate's Subject, so it always
 # matches. Releases are tagged vX.Y.Z and X.Y.Z must equal Cargo.toml's version.
+# The release body is what the app shows as release notes. See docs/RELEASING.md.
 name: Release
 
 on:
@@ -13,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to (re)build, e.g. v0.3.0"
+        description: "Existing release tag to (re)build, e.g. v1.0.0"
         required: true
 
 permissions:
@@ -75,23 +76,6 @@ jobs:
         run: |
           $publisher = Get-Content -Raw (Join-Path $env:RUNNER_TEMP "publisher.txt")
           ./packaging/build-msix.ps1 -Publisher $publisher -Thumbprint $env:THUMBPRINT -TargetDir $env:CARGO_TARGET_DIR
-
-      - name: Fill empty release notes from the changelog
-        run: |
-          $body = gh release view $env:TAG --json body --jq .body
-          if ($body.Trim()) { exit 0 }
-          function Get-Section($file) {
-            $out = @(); $on = $false
-            foreach ($line in Get-Content $file -Encoding utf8) {
-              if ($line -match '^## ') { $on = $line -match "^## v?$([regex]::Escape($env:VERSION))(\s|$)"; continue }
-              if ($on) { $out += $line }
-            }
-            ($out -join "`n").Trim()
-          }
-          $notes = "$(Get-Section CHANGELOG.tr.md)`n`n---`n`n$(Get-Section CHANGELOG.md)"
-          $file = Join-Path $env:RUNNER_TEMP "notes.md"
-          [IO.File]::WriteAllText($file, $notes, (New-Object Text.UTF8Encoding $false))
-          gh release edit $env:TAG --notes-file $file
 
       - name: Attach to release
         run: |

@@ -193,6 +193,8 @@ pub struct Saved {
     /// before they existed count as done; only a first install shows them.
     #[serde(default = "yes")]
     pub onboarding_done: bool,
+    #[serde(default)]
+    pub star: StarRequest,
 }
 
 fn yes() -> bool {
@@ -243,6 +245,7 @@ impl Default for Saved {
             scan_secs: default_scan_secs(),
             reduce_motion: false,
             onboarding_done: false,
+            star: StarRequest::default(),
         }
     }
 }
@@ -268,6 +271,31 @@ pub fn load(path: &Path) -> Saved {
         }
     }
     saved
+}
+
+/// Asks once for a star on GitHub, after the app was opened on several days.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StarRequest {
+    days: u32,
+    last_day: u64,
+    pub asked: bool,
+}
+
+impl StarRequest {
+    const DAYS_BEFORE: u32 = 5;
+
+    /// Counts `today` (days since 1970) as a day of use and says whether it is time to ask.
+    pub fn record(&mut self, today: u64) -> bool {
+        if self.asked {
+            return false;
+        }
+        if self.last_day != today {
+            self.last_day = today;
+            self.days += 1;
+        }
+        self.days >= Self::DAYS_BEFORE
+    }
 }
 
 /// Writes atomically (temp file + rename) so a crash never leaves half a file.
@@ -300,10 +328,12 @@ pub enum Event {
     Extras(String),
     /// Not tied to a job (id 0): the channel's playlists, or why they could not be read.
     Playlists(Result<Vec<(String, String)>, String>),
-    /// Id 0: the update check. `manual` checks report "up to date" too.
-    UpdateChecked { result: Result<Option<crate::update::Release>, String>, manual: bool },
+    /// Id 0: GitHub's release list, newest first. `manual` checks report "up to date" too.
+    UpdateChecked { result: Result<Vec<crate::update::Release>, String>, manual: bool },
     /// Id 0: the update file was downloaded (or why not).
     UpdateDownloaded(Result<PathBuf, String>),
+    /// Id 0: signing out could not reach Google to revoke the access.
+    RevokeFailed(String),
 }
 
 pub struct Env {
@@ -547,9 +577,9 @@ impl ProcessingEta {
 pub fn format_duration(d: Duration) -> String {
     let s = d.as_secs();
     match s {
-        0..=59 => format!("~{s} sn"),
-        60..=3599 => format!("~{} dk {} sn", s / 60, s % 60),
-        _ => format!("~{} sa {} dk", s / 3600, (s % 3600) / 60),
+        0..=59 => t!("~{} sn", "~{} s", s),
+        60..=3599 => t!("~{} dk {} sn", "~{} min {} s", s / 60, s % 60),
+        _ => t!("~{} sa {} dk", "~{} h {} min", s / 3600, (s % 3600) / 60),
     }
 }
 
@@ -567,6 +597,19 @@ mod tests {
         save(&dir.join("state.json"), &Saved::default()).unwrap();
         assert!(dir.join("state.json").exists());
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn star_is_asked_once_after_several_days() {
+        let mut star = StarRequest::default();
+        assert!(!star.record(10));
+        assert!(!star.record(10));
+        for day in [11, 12, 20] {
+            assert!(!star.record(day));
+        }
+        assert!(star.record(21));
+        star.asked = true;
+        assert!(!star.record(22));
     }
 
     #[test]

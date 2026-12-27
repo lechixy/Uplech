@@ -243,6 +243,15 @@ impl UploaderApp {
                 ),
                 cx,
             ))
+            .child(
+                v_flex()
+                    .items_center()
+                    .child(div().text_xs().text_center().text_color(theme.muted_foreground).child(l(
+                        "Devam ederek gizlilik politikasını ve YouTube Hizmet Şartları'nı kabul edersin.",
+                        "By continuing you agree to the privacy policy and to be bound by the YouTube Terms of Service.",
+                    )))
+                    .child(legal_links("onboarding", cx)),
+            )
             .into_any_element()
     }
 

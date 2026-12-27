@@ -248,6 +248,13 @@ mod win {
         unsafe { GetCurrentPackageFullName(&mut len, None) == ERROR_INSUFFICIENT_BUFFER }
     }
 
+    /// Installed by the Microsoft Store, which then also updates it. The
+    /// GitHub package has another identity and would install as a second app.
+    pub fn from_store() -> bool {
+        use windows::ApplicationModel::{Package, PackageSignatureKind};
+        Package::Current().and_then(|p| p.SignatureKind()).is_ok_and(|kind| kind == PackageSignatureKind::Store)
+    }
+
     fn startup_task() -> Result<windows::ApplicationModel::StartupTask> {
         Ok(windows::ApplicationModel::StartupTask::GetAsync(&STARTUP_TASK_ID.into())?.join()?)
     }
@@ -331,6 +338,9 @@ mod other {
     pub fn hide_window(_hwnd: isize) {}
     pub fn show_window(_hwnd: isize) {}
     pub fn autostart_enabled() -> bool {
+        false
+    }
+    pub fn from_store() -> bool {
         false
     }
     pub fn set_autostart(_enable: bool) -> anyhow::Result<()> {
