@@ -15,7 +15,7 @@ from pathlib import Path
 import markdown
 
 # The content="..." code of Search Console's "HTML tag" method. Not a secret.
-SEARCH_CONSOLE = ""
+SEARCH_CONSOLE = "dGHp-nKu0UAL4mZMNj1B8EGvg05vIuD--dZT_yBJ_U0"
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "dist" / "site"

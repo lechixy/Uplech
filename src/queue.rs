@@ -283,7 +283,7 @@ pub struct StarRequest {
 }
 
 impl StarRequest {
-    const DAYS_BEFORE: u32 = 5;
+    const DAYS_BEFORE: u32 = 3;
 
     /// Counts `today` (days since 1970) as a day of use and says whether it is time to ask.
     pub fn record(&mut self, today: u64) -> bool {
@@ -604,9 +604,7 @@ mod tests {
         let mut star = StarRequest::default();
         assert!(!star.record(10));
         assert!(!star.record(10));
-        for day in [11, 12, 20] {
-            assert!(!star.record(day));
-        }
+        assert!(!star.record(11));
         assert!(star.record(21));
         star.asked = true;
         assert!(!star.record(22));
